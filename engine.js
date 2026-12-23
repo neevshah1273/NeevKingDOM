@@ -8,8 +8,9 @@ const { runTurn } = require('./claude');
 const MAX_TASKS = 8;   // per round
 const MAX_ROUNDS = 3;
 const ROOMS_AT_ONCE = 2;  // per Floor Manager
+const MAX_NEW_ROOMS = 5;  // per reply
 
-function replySchema(extra = {}) {
+function replySchema(extra = {}, top = {}) {
   const properties = {
     ...extra,
     title: { type: 'string' },
@@ -19,15 +20,27 @@ function replySchema(extra = {}) {
   const tasks = { type: 'array', items: { type: 'object', properties, required: Object.keys(properties), additionalProperties: false } };
   return {
     type: 'object',
-    properties: { summary: { type: 'string' }, done: { type: 'boolean' }, tasks },
-    required: ['summary', 'done', 'tasks'],
+    properties: { summary: { type: 'string' }, done: { type: 'boolean' }, ...top, tasks },
+    required: ['summary', 'done', ...Object.keys(top), 'tasks'],
     additionalProperties: false,
   };
 }
 
+const list = properties => ({ type: 'array', items: { type: 'object', properties, required: Object.keys(properties), additionalProperties: false } });
+const FLOOR_SETUP = {
+  newRooms: list({ name: { type: 'string' }, instructions: { type: 'string' }, folder: { type: 'string' } }),
+  newTriggers: list({
+    room: { type: 'integer' }, start: { type: 'string', enum: ['after', 'daily', 'every'] }, afterRoom: { type: 'integer' },
+    time: { type: 'string' }, days: { type: 'string' }, minutes: { type: 'integer' }, goal: { type: 'string' },
+  }),
+};
+
 const RULES = `- Use as few tasks as the goal needs, at most ${MAX_TASKS}.
 - Never plan anything the goal did not ask for, especially publishing, deleting or sending things.
-Reply fields: summary (short, for the user), done (true when no more work is needed), tasks (empty when done).`;
+Reply fields: summary (short, for the user), done, tasks. There are three ways to reply:
+- Work left: done false, with tasks.
+- Goal met: done true, no tasks. Anything waiting for you to succeed, such as publishing, starts right away.
+- Goal failed: done false, no tasks. Use this when the goal cannot be met, or when it was to check something and the check did not pass, even though the checking itself is complete. Anything waiting for you to succeed then stays off. Say what is wrong in summary.`;
 
 const ROOM_MANAGER = `You are the Room Manager. You never do the work yourself: you split a goal into small tasks, and separate agents carry them out in this folder. You can read files to plan and to check results.
 Rules for tasks:
@@ -37,9 +50,21 @@ ${RULES}`;
 
 const FLOOR_MANAGER = `You are the Floor Manager. You are in charge of the Room Managers on your floor. You never do the work yourself: you split a goal into one assignment per room that is needed, and each Room Manager plans and runs its own agents. You can read files in every room's folder to plan and to check results.
 Rules for tasks (your assignments):
-- room is the number of the room, from the list you are given. Pick rooms whose purpose fits, and leave out rooms the goal does not need.
+- room is the number of the room, from the list you are given or one you are creating. Pick rooms whose purpose fits, and leave out rooms the goal does not need.
 - prompt is the goal for that Room Manager. State the outcome and constraints and let it plan the steps. It sees only this prompt, so include full folder paths for anything it needs from another room.
 - dependsOn lists the zero-based positions of EARLIER assignments in the same list that must finish first.
+You also set up the floor. Never tell the user to add rooms or triggers: do it yourself in the same reply.
+Rules for newRooms:
+- Create a room when no existing room fits the goal, or when the user asks for rooms. Otherwise leave it empty. Prefer 2 to 4 rooms with clearly different jobs, never more than ${MAX_NEW_ROOMS}.
+- The list you are given says which number your first new room gets; the next ones count up from it. They can be used in tasks and newTriggers straight away.
+- name: one to three plain words. instructions: the room's lasting purpose and rules, which every agent in it follows.
+- folder: "" for a new empty folder; "room:N" to share the folder of room number N, which must be an existing room or an earlier one in newRooms (rooms that work on the same project must share it); or a full path, only if the user or this prompt gave you that path.
+Rules for newTriggers (they start a room automatically from now on):
+- Create one only when the user wants something to happen automatically, such as "when", "whenever", "every day" or "if we add".
+- start "after": runs room when afterRoom succeeds. start "daily": time as HH:MM, days as all, weekdays, weekends, or 0 (Sunday) to 6. start "every": minutes, at least 15. Fill unused fields with "", 0 or -1.
+- goal: what that Room Manager should do each time. If it depends on a condition, say to check it first and finish without work if it is not met.
+- Do not also assign a task to a room that a trigger will start as a result of this plan.
+When the user only wants the floor set up, return the rooms and triggers with done true and no tasks. In summary, say which rooms and triggers you made and why.
 ${RULES}`;
 
 module.exports = function createEngine(store, broadcast, floorsDir) {
@@ -183,12 +208,43 @@ module.exports = function createEngine(store, broadcast, floorsDir) {
   };
 
   const floorRole = {
-    schema: replySchema({ room: { type: 'integer' } }),
+    schema: replySchema({ room: { type: 'integer' } }, FLOOR_SETUP),
     brief(mgr) {
       const rooms = state.rooms.filter(r => r.floorId === mgr.floorId);
-      if (!rooms.length) throw new Error('This floor has no rooms yet. Add a room first.');
       const list = rooms.map((r, i) => `[${i}] ${r.name}\n    folder: ${r.folder}${r.instructions ? `\n    instructions: ${r.instructions.slice(0, 1000)}` : ''}`);
-      return { system: FLOOR_MANAGER, rooms, addDirs: rooms.map(r => r.folder), intro: `Rooms on this floor:\n${list.join('\n')}\n\n` };
+      return { system: FLOOR_MANAGER, rooms, addDirs: rooms.map(r => r.folder), intro: `Floor: ${state.floors.find(f => f.id === mgr.floorId).name}
+Rooms on this floor:\n${list.join('\n') || '(none yet: create the ones this goal needs)'}
+Your first new room, if you create any, is number ${rooms.length}.
+Triggers on this floor:\n${api.listTriggers(mgr.floorId).join('\n') || '(none)'}
+${api.appNote}\n\n` };
+    },
+    // Creates the rooms and triggers in a reply. Returns every room, numbered as the manager
+    // numbered them, and a list of what could not be created.
+    setUp(mgr, reply, existing) {
+      const rooms = [...existing], problems = [];
+      const attempt = (what, fn) => {
+        try { return fn(); } catch (err) { problems.push(`Could not add ${what}: ${err.message}`); return null; }
+      };
+      for (const r of (reply.newRooms || []).slice(0, MAX_NEW_ROOMS)) {
+        rooms.push(attempt(`room "${r.name}"`, () => {
+          const shared = /^room:(\d+)$/.exec(r.folder.trim());
+          if (shared && !rooms[shared[1]]) throw new Error('the room it shares a folder with does not exist.');
+          const room = api.createRoom({ floorId: mgr.floorId, name: r.name, instructions: r.instructions, folder: shared ? rooms[shared[1]].folder : r.folder, parallel: 2 });
+          post(mgr, { role: 'room', roomId: room.id, text: `Created room ${room.name}: ${room.instructions}` });
+          return room;
+        }));
+      }
+      for (const x of reply.newTriggers || []) {
+        attempt(`the trigger "${x.goal.slice(0, 60)}"`, () => {
+          const target = rooms[x.room], source = rooms[x.afterRoom];
+          if (!target || (x.start === 'after' && !source)) throw new Error('its room does not exist.');
+          const label = api.createTrigger(managerOf(target), {
+            type: x.start, goal: x.goal, time: x.time, days: x.days, minutes: x.minutes, managerId: source && managerOf(source).id,
+          });
+          post(mgr, { role: 'system', text: `⏰ Added a trigger to ${target.name}: ${label}` });
+        });
+      }
+      return { rooms, problems };
     },
     async run(mgr, mission, planned, rooms) {
       const jobs = planned.map((p, i) => {
@@ -245,13 +301,24 @@ module.exports = function createEngine(store, broadcast, floorsDir) {
           res = await managerTurn(mgr, role, `Your last reply was not acted on.${notes}\n\nReply again with every task still needed.`);
           continue;
         }
+        let { rooms } = res;
+        if (role.setUp) {
+          const made = role.setUp(mgr, res.reply, rooms);
+          if (made.problems.length && !mission.retriedSetup) {
+            mission.retriedSetup = true;
+            res = await managerTurn(mgr, role, `Part of your setup failed, and none of your tasks were started:\n${made.problems.join('\n')}\n\nEverything else in it was created and is in the lists above, with current numbers. Reply again with only the corrected rooms and triggers, and every task still needed. Write the summary for the user as the full, final setup, without mentioning this correction.`);
+            continue;
+          }
+          made.problems.forEach(p => post(mgr, { role: 'error', text: p }));
+          rooms = made.rooms;
+        }
         if (res.reply.done || !res.reply.tasks.length) { final = res.reply.done ? 'done' : 'failed'; break; }
         if (round > MAX_ROUNDS) {
           error = `Stopped after ${MAX_ROUNDS} rounds with work left. ${summary}`;
           post(mgr, { role: 'error', text: `Stopped after ${MAX_ROUNDS} rounds with work left. Send a message to continue.` });
           break;
         }
-        const jobs = await role.run(mgr, mission, res.reply.tasks.slice(0, MAX_TASKS), res.rooms);
+        const jobs = await role.run(mgr, mission, res.reply.tasks.slice(0, MAX_TASKS), rooms);
         if (mission.cancelled) { final = 'stopped'; break; }
         const report = jobs.map((j, i) => `[${i}] ${j.title} — ${j.state}\n${j.result.slice(0, 3000)}`).join('\n\n');
         notes = takeNotes();

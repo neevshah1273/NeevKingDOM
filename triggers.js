@@ -104,6 +104,11 @@ function createTriggers(state, engine) {
 
   return {
     find, save,
+    listFor(floorId) {
+      const rooms = state.rooms.filter(r => r.floorId === floorId).map(r => r.id);
+      return all().filter(({ t }) => t.floorId === floorId || rooms.includes(t.roomId))
+        .map(({ t, tr }) => `- ${nameOf(t)}: ${tr.label}${tr.enabled ? '' : ' (paused)'}: ${tr.goal.slice(0, 200)}`);
+    },
     remove(id) { const { t } = find(id); t.triggers = t.triggers.filter(tr => tr.id !== id); engine.changed(); },
     run(id) { const x = find(id); if (engine.isBusy(x.t.id)) return false; fire(x); return true; },
     // Labels hold names, and a trigger cannot wait for a manager that was deleted

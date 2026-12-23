@@ -4,7 +4,7 @@ A local control room for your Claude CLI: **floors** hold **rooms**, rooms hold 
 
 - **Room**: one project folder, with its own permissions, model and instructions.
 - **Thread**: a conversation with one agent working in that folder.
-- **Floor Manager**: give it a goal for the whole floor. It assigns work to the Room Managers (two rooms at a time) and checks the results across rooms.
+- **Floor Manager**: give it a goal for the whole floor. It creates any rooms and triggers it needs, assigns work to the Room Managers (two rooms at a time) and checks the results across rooms.
 - **Room Manager**: give it a goal. It plans small tasks, runs an agent for each, checks the results, and assigns more if needed (up to 8 tasks a round, 3 rounds).
 
 ## Start

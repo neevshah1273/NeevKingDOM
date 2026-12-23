@@ -113,6 +113,24 @@ console.log('ok  trigger times');
     assert(!(await threads()).some(x => ['running', 'queued'].includes(x.status)));
     console.log('ok  floor manager assigns rooms in order, and stopping it stops everything under it');
 
+    const empty = (await api('POST', 'floors', { name: 'Empty' })).body;
+    const chief = (await threads()).find(x => x.floorId === empty.id);
+    await steer(chief.id, 'SETUP');
+    await status(chief.id, 'done');
+    const made = (await api('GET', 'state')).body.rooms.filter(r => r.floorId === empty.id);
+    assert.deepStrictEqual(made.map(r => [r.name, r.mode]), [['Build', 'auto'], ['Publish', 'auto']]);
+    assert.strictEqual(made[0].folder, made[1].folder);
+    const publisher = (await threads()).find(x => x.kind === 'manager' && x.roomId === made[1].id);
+    assert.strictEqual(publisher.triggers.length, 1);
+    await until(async () => (await api('GET', `threads/${publisher.id}/messages`)).body.some(m => m.text.startsWith('publish it')), 'publish after build');
+    await status(publisher.id, 'done');
+    const notes = (await msgs(chief.id)).join('\n');
+    assert.strictEqual(notes.match(/Could not add room "Broken"/g).length, 1); // retried once, then reported
+    const asked = fs.readFileSync(path.join(HOME, 'data/floors', empty.id, 'calls.log'), 'utf8');
+    assert(asked.includes('would make a loop') && asked.includes('is number 2.'));
+    await api('DELETE', `floors/${empty.id}`);
+    console.log('ok  floor manager creates rooms and triggers on an empty floor');
+
     const add = (threadId, o) => api('POST', 'triggers', { threadId, goal: 'triggered', ...o });
     assert.strictEqual((await add(t.id, { type: 'every', minutes: 60 })).status, 400);
     assert.strictEqual((await add(mgr.id, { type: 'every', minutes: 1 })).status, 400);

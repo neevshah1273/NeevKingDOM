@@ -34,6 +34,12 @@ nav .rm{padding-left:22px}
 nav .thread{padding-left:58px;font-size:14px;color:var(--soft)}
 nav .thread.mgr{padding-left:38px;font-size:15px;font-weight:600;color:var(--ink)}
 nav .group{margin:6px 0 0 42px;color:var(--soft);font-size:12.5px}
+nav .search{position:sticky;top:-14px;z-index:1;background:var(--bg);padding:4px 0 6px}
+nav .search input{font-size:14px;padding:6px 30px 6px 10px}
+nav .search input::-webkit-search-cancel-button{display:none}
+nav .search button{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:auto;padding:2px 7px;color:var(--soft);border-radius:4px}
+nav .search button:hover{color:var(--ink)}
+nav .none{margin:10px 8px;color:var(--soft);font-size:14px}
 main{grid-row:2;overflow:hidden;display:flex;flex-direction:column;min-width:0}
 header{display:flex;align-items:center;gap:8px;padding:16px 24px;border-bottom:1px solid var(--line)}
 header .t{flex:1;min-width:0}
@@ -199,7 +205,7 @@ function drawOverview() {
       busy.length > 0 && h('button', { class: 'danger', onclick: () => attempt(api('POST', 'stop-all')) }, 'Stop all'),
       h('button', { class: 'primary', onclick: () => floorForm() }, 'Add floor')),
     h('div', { class: 'scroll' },
-      !state.floors.length && h('p', { class: 'empty' }, 'Add your first floor to begin. A floor groups related rooms, such as "Work" or "Side projects". Each room is one project folder with its own Room Manager.'),
+      !state.floors.length && h('p', { class: 'empty' }, 'Add your first floor to begin. A floor groups related rooms, such as "Work" or "Side projects". Then give its Floor Manager a goal: it sets up the rooms for you.'),
       ...state.floors.map(f => h('section', { class: 'storey' },
         h('div', {}, h('h2', {}, label(f.name, '🏢')),
           h('button', { class: 'plain', onclick: () => floorForm(f), 'aria-label': `Rename ${f.name}` }, 'Rename'),
@@ -263,6 +269,11 @@ function message(m) {
   if (m.role === 'tasks') {
     return h('div', { class: 'msg' }, ...m.threadIds.map(id => state.threads.find(t => t.id === id)).filter(Boolean).map(t => threadRow(t)));
   }
+  if (m.role === 'room') {
+    const room = state.rooms.find(r => r.id === m.roomId);
+    return h('div', { class: 'msg' }, h('button', { class: 'row', disabled: !room, onclick: () => go('room', room.id) }, em(room ? icon(room.name, '🚪') : '🚪'),
+      h('span', { class: 'name' }, h('b', {}, room ? plain(room.name) : 'Deleted room'), ` · ${room ? room.instructions : ''}`), h('small', {}, 'New room')));
+  }
   if (m.role === 'assignments') {
     const all = state.threads.flatMap(t => t.assignments || []);
     return h('div', { class: 'msg' }, ...m.ids.map(id => all.find(a => a.id === id)).filter(Boolean).map(a => {
@@ -302,7 +313,7 @@ function drawThread(t) {
     mgr && drawTriggers(t),
     h('div', { class: 'scroll', id: 'log' }, h('div', { class: 'list' },
       ...(loadedFor === t.id ? messages.map(message) : []),
-      loadedFor === t.id && !messages.length && h('p', { class: 'empty' }, top ? 'Give this floor a goal. The Floor Manager splits it between the rooms, and each Room Manager runs its own agents. It then checks the results across all the rooms.' : mgr ? 'Describe a goal. The manager plans small tasks, gives each to an agent, checks the results, and assigns more if something is missing.' : 'No messages yet.'))),
+      loadedFor === t.id && !messages.length && h('p', { class: 'empty' }, top ? 'Give this floor a goal. The Floor Manager creates any rooms and triggers it needs, then splits the work between the rooms, and each Room Manager runs its own agents. It then checks the results across all the rooms.' : mgr ? 'Describe a goal. The manager plans small tasks, gives each to an agent, checks the results, and assigns more if something is missing.' : 'No messages yet.'))),
     composer(t.id, t.status === 'queued' ? 'Add instructions before this task starts' : busy ? (mgr ? 'Change direction: the manager will re-plan' : 'Steer this agent while it works') : top ? 'Give the whole floor a goal' : mgr ? 'Give the manager a goal' : 'Reply to this agent', busy ? 'Steer' : mgr ? 'Run goal' : 'Send', false,
       text => api('POST', `threads/${t.id}/messages`, { text })),
   ];

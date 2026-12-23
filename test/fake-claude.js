@@ -23,7 +23,13 @@ if (arg('--json-schema')) {
   let r;
   const floor = (arg('--append-system-prompt') || '').includes('You are the Floor Manager');
   if (floor) {
-    r = input.includes('Task reports') ? { summary: 'Floor done', done: true, tasks: [] }
+    r = input.includes('Part of your setup failed') ? { summary: 'Fixed', done: false, newTriggers: [],
+      newRooms: [{ name: 'Broken', instructions: '', folder: '/nope/nope' }], tasks: [{ room: 0, ...task('Start', 'build it', []) }] }
+      : input.includes('SETUP') ? { summary: 'Floor set up', done: false,
+      newRooms: [{ name: 'Build', instructions: 'Builds.', folder: '' }, { name: 'Publish', instructions: 'Publishes.', folder: 'room:0' }, { name: 'Broken', instructions: '', folder: '/nope/nope' }],
+      newTriggers: [{ room: 1, start: 'after', afterRoom: 0, time: '', days: '', minutes: 0, goal: 'publish it' }, { room: 0, start: 'after', afterRoom: 1, time: '', days: '', minutes: 0, goal: 'loop' }],
+      tasks: [{ room: 0, ...task('Start', 'build it', []) }] }
+      : input.includes('Task reports') ? { summary: 'Floor done', done: true, tasks: [] }
       : { summary: 'Floor plan', done: false, tasks: [
         { room: 0, ...task('First', input.includes('LONG') ? 'LONG' : 'first', []) },
         { room: 1, ...task('Second', 'second', [0]) }, { room: 9, ...task('Nowhere', 'x', []) }] };

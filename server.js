@@ -58,6 +58,23 @@ function roomFields(b, room = {}) {
   };
 }
 
+function createRoom(b) {
+  const room = { id: randomUUID(), floorId: b.floorId, ...roomFields(b) };
+  state.rooms.push(room);
+  engine.newThread(room, { kind: 'manager', title: 'Room Manager' });
+  return room;
+}
+
+// What Floor Managers use to set up their own floor. Rooms they make always get Auto permissions.
+engine.createRoom = b => createRoom({ ...b, name: String(b.name).slice(0, 80), mode: 'auto' });
+engine.createTrigger = (mgr, input) => {
+  const error = triggers.save(mgr, input);
+  if (error) throw new Bad(error);
+  return mgr.triggers[mgr.triggers.length - 1].label;
+};
+engine.listTriggers = triggers.listFor;
+engine.appNote = `If, and only if, the goal is about improving or publishing the NeevKingDOM app itself: its code is in ${__dirname}. Rooms working on it use that folder. Tell them never to stop or restart the running app, and never to read, change, commit or publish its data/ and workspace/ folders, which hold the user's private rooms.`;
+
 function removeThreads(match) {
   const gone = state.threads.filter(match);
   gone.forEach(t => engine.stop(t.id));
@@ -92,10 +109,7 @@ const routes = {
 
   'POST /api/rooms': (_, b) => {
     find(state.floors, b.floorId, 'Floor');
-    const room = { id: randomUUID(), floorId: b.floorId, ...roomFields(b) };
-    state.rooms.push(room);
-    engine.newThread(room, { kind: 'manager', title: 'Room Manager' });
-    return room;
+    return createRoom(b);
   },
   'PATCH /api/rooms/:id': (id, b) => {
     const room = find(state.rooms, id, 'Room');

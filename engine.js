@@ -266,6 +266,7 @@ module.exports = function createEngine(store, broadcast, floorsDir) {
       missions.delete(mgr.id);
       setStatus(mgr, final);
     }
+    if (final === 'done' && api.onFinished) api.onFinished(mgr, summary);
     return { ok: final === 'done', stopped: final === 'stopped', text: summary, error: final === 'stopped' ? 'Stopped by the user.' : error };
   }
 
@@ -309,9 +310,9 @@ module.exports = function createEngine(store, broadcast, floorsDir) {
   }
 
   // Starts a thread, or steers it if it is already working.
-  function send(t, text) {
+  function send(t, text, from) {
     if (isBusy(t.id) || t.status === 'queued') return steer(t, text);
-    (['manager', 'floor'].includes(t.kind) ? runMission : runThread)(t, text)
+    (['manager', 'floor'].includes(t.kind) ? runMission : runThread)(t, text, from)
       .catch(err => { console.error(err); setStatus(t, 'failed'); });
   }
 
@@ -322,9 +323,10 @@ module.exports = function createEngine(store, broadcast, floorsDir) {
   for (const x of state.threads.flatMap(t => [t, ...(t.assignments || [])])) if (['running', 'queued'].includes(x.status)) x.status = 'stopped';
   store.save();
 
-  return {
+  const api = {
     newThread, newFloorManager, send, stop, isBusy, changed,
     stopAll() { [...missions.keys(), ...running.keys()].forEach(stop); },
     killNow() { for (const { child } of running.values()) { try { process.kill(-child.pid, 'SIGKILL'); } catch { /* gone */ } } },
   };
+  return api;
 };

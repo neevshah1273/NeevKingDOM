@@ -15,6 +15,16 @@ Then open http://localhost:4747. Needs Node 16+ and a signed-in Claude CLI; noth
 
 NeevKingDOM looks for `claude` on your PATH, then in the usual install folders, then uses the copy inside the Claude desktop app. Set `CLAUDE_BIN` to choose one yourself.
 
+## Triggers
+
+Any manager can start by itself. Open it and choose **Add trigger**:
+
+- **At a set time**: every day, weekdays, weekends or one weekday.
+- **Repeatedly**: from every 15 minutes to every 24 hours.
+- **When another manager finishes**: runs only if it succeeded, and receives its summary. Loops are refused.
+
+If the manager is busy, the run waits for it. Triggers need the Mac awake and NeevKingDOM running; a missed run starts once when it is back, up to 12 hours late.
+
 ## Steering
 
 You can send a message while something is working:

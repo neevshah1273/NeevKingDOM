@@ -14,6 +14,15 @@ const until = async (fn, what) => { for (let i = 0; i < 150; i++) { try { const 
 const threads = async () => (await api('GET', 'state')).body.threads;
 const status = async (id, s) => until(async () => (await threads()).find(t => t.id === id).status === s, `${id} -> ${s}`);
 
+const { nextRun } = require('../triggers');
+const at = (...a) => new Date(...a).getTime(), daily = (time, days) => ({ type: 'daily', enabled: true, time, days });
+assert.strictEqual(nextRun(daily('09:00', 'all'), at(2026, 11, 22, 8)), at(2026, 11, 22, 9));       // later today
+assert.strictEqual(nextRun(daily('09:00', 'all'), at(2026, 11, 22, 9)), at(2026, 11, 23, 9));       // tomorrow
+assert.strictEqual(nextRun(daily('09:00', 'weekdays'), at(2026, 11, 25, 10)), at(2026, 11, 28, 9)); // Friday to Monday
+assert.strictEqual(nextRun(daily('09:00', '2'), at(2026, 11, 22, 10)), at(2026, 11, 29, 9));        // same weekday, next week
+assert.strictEqual(nextRun({ type: 'every', enabled: true, minutes: 60 }, 0), 3600000);
+console.log('ok  trigger times');
+
 (async () => {
   let srv = start();
   try {
@@ -104,11 +113,41 @@ const status = async (id, s) => until(async () => (await threads()).find(t => t.
     assert(!(await threads()).some(x => ['running', 'queued'].includes(x.status)));
     console.log('ok  floor manager assigns rooms in order, and stopping it stops everything under it');
 
+    const add = (threadId, o) => api('POST', 'triggers', { threadId, goal: 'triggered', ...o });
+    assert.strictEqual((await add(t.id, { type: 'every', minutes: 60 })).status, 400);
+    assert.strictEqual((await add(mgr.id, { type: 'every', minutes: 1 })).status, 400);
+    assert.strictEqual((await add(mgr.id, { type: 'daily', time: '25:00', days: 'all' })).status, 400);
+    assert.strictEqual((await add(boss2.id, { type: 'after', managerId: mgr.id })).status, 200);
+    for (const [who, managerId] of [[mgr.id, boss2.id], [mgr.id, mgr.id], [top.id, boss2.id]])
+      assert(/loop/.test((await add(who, { type: 'after', managerId })).body.error));
+    await steer(mgr.id, 'chain');
+    const chained = await until(async () => (await api('GET', `threads/${boss2.id}/messages`)).body.find(m => m.from === 'After My Room Room Manager finishes'), 'chained run');
+    assert(chained.text.startsWith('triggered') && chained.text.includes('just finished'));
+    await status(boss2.id, 'done');
+    await add(top.id, { type: 'daily', time: '09:00', days: 'all' });
+    await add(mgr.id, { type: 'every', minutes: 60 });
+    const paused = (await threads()).find(x => x.id === boss2.id).triggers[0];
+    await api('PATCH', `triggers/${paused.id}`, { enabled: false });
+    console.log('ok  triggers validate, chain managers and refuse loops');
+
     const s = (await api('POST', 'threads', { roomId: room.id, text: 'SLEEP' })).body;
     await status(s.id, 'running');
     srv.kill(); await new Promise(r => srv.once('exit', r));
+    // Pretend one run was missed an hour ago and another two days ago
+    const saved = path.join(HOME, 'data/kiroom.json'), db = JSON.parse(fs.readFileSync(saved, 'utf8'));
+    const trig = (d, id) => d.find(x => x.id === id).triggers[0];
+    trig(db.threads, mgr.id).nextRun = Date.now() - 3600e3;
+    trig(db.threads, top.id).nextRun = Date.now() - 48 * 3600e3;
+    fs.writeFileSync(saved, JSON.stringify(db));
     srv = start();
     await until(() => api('GET', 'state'), 'restart');
+    await until(async () => trig(await threads(), mgr.id).lastRun, 'missed run');
+    await status(mgr.id, 'done');
+    const old = trig(await threads(), top.id);
+    assert(!old.lastRun && old.nextRun > Date.now());
+    assert.strictEqual((await threads()).find(x => x.id === boss2.id).status, 'done');
+    assert.strictEqual(trig(await threads(), boss2.id).lastRun, paused.lastRun);
+    console.log('ok  a missed run catches up, a very old one waits, a paused one stays off');
     await status(s.id, 'stopped');
     assert((await api('GET', `threads/${t.id}/messages`)).body.length >= 4);
     console.log('ok  restart keeps history and marks cut-off work as stopped');

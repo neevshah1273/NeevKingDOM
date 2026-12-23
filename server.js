@@ -5,6 +5,7 @@ const path = require('path');
 const { randomUUID } = require('crypto');
 const openStore = require('./store');
 const createEngine = require('./engine');
+const { createTriggers } = require('./triggers');
 const { checkClaude } = require('./claude');
 
 const PORT = Number(process.env.PORT) || 4747;
@@ -18,6 +19,8 @@ const clients = new Set();
 const engine = createEngine(store, e => {
   for (const res of clients) res.write(`data: ${JSON.stringify(e)}\n\n`);
 }, path.join(HOME, 'data/floors'));
+
+const triggers = createTriggers(state, engine);
 
 class Bad extends Error { constructor(msg, status = 400) { super(msg); this.status = status; } }
 const text = (v, name, max = 200) => {
@@ -60,7 +63,11 @@ function removeThreads(match) {
   gone.forEach(t => engine.stop(t.id));
   state.threads = state.threads.filter(t => !gone.includes(t));
   gone.forEach(t => store.dropMessages(t.id));
+  triggers.tidy();
 }
+
+const saved = error => { if (error) throw new Bad(error); return {}; };
+const trigger = id => triggers.find(id) || (() => { throw new Bad('Trigger not found.', 404); })();
 
 const routes = {
   'GET /api/state': () => state,
@@ -72,7 +79,7 @@ const routes = {
     state.floors.push(floor); engine.newFloorManager(floor); return floor;
   },
   'PATCH /api/floors/:id': (id, b) => {
-    find(state.floors, id, 'Floor').name = text(b.name, 'Name'); engine.changed(); return {};
+    find(state.floors, id, 'Floor').name = text(b.name, 'Name'); triggers.tidy(); engine.changed(); return {};
   },
   'DELETE /api/floors/:id': id => {
     find(state.floors, id, 'Floor');
@@ -98,7 +105,7 @@ const routes = {
       // The CLI stores sessions per folder, so old ones cannot be resumed from a new one
       state.threads.filter(t => t.roomId === id).forEach(t => { t.sessionId = null; });
     }
-    Object.assign(room, next); engine.changed(); return room;
+    Object.assign(room, next); triggers.tidy(); engine.changed(); return room;
   },
   'DELETE /api/rooms/:id': id => {
     find(state.rooms, id, 'Room');
@@ -125,6 +132,15 @@ const routes = {
     return {};
   },
   'POST /api/threads/:id/stop': id => { find(state.threads, id, 'Thread'); engine.stop(id); return {}; },
+
+  'POST /api/triggers': (_, b) => saved(triggers.save(find(state.threads, b.threadId, 'Manager'), b)),
+  'PATCH /api/triggers/:id': (id, b) => { const { t, tr } = trigger(id); return saved(triggers.save(t, { ...tr, ...b }, tr)); },
+  'DELETE /api/triggers/:id': id => { trigger(id); triggers.remove(id); return {}; },
+  'POST /api/triggers/:id/run': id => {
+    trigger(id);
+    if (!triggers.run(id)) throw new Bad('This manager is still working.', 409);
+    return {};
+  },
 };
 
 function match(method, pathname) {

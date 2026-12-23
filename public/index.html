@@ -1,0 +1,380 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>NeevKingDOM</title>
+<style>
+:root{color-scheme:light dark;
+ --bg:light-dark(#f4f4f4,#141414);--panel:light-dark(#fff,#1e1e1e);--sunk:light-dark(#e8e8e8,#0d0d0d);
+ --ink:light-dark(#1a1a1a,#ececec);--soft:light-dark(#5e5e5e,#a0a0a0);--line:light-dark(#d2d2d2,#363636)}
+*{box-sizing:border-box}
+body{margin:0;height:100vh;display:grid;grid-template:auto 1fr/270px 1fr;background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+button,input,textarea,select{font:inherit;color:inherit}
+button{cursor:pointer;flex-shrink:0;border:1px solid var(--line);background:var(--panel);border-radius:6px;padding:6px 12px}
+button:hover{border-color:var(--ink)}
+button.primary{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:600}
+button.plain{border-color:transparent;background:none;color:var(--soft);padding:4px 8px}
+button.plain:hover{color:var(--ink);background:var(--sunk)}
+button.danger{color:var(--ink)}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:2px solid var(--ink);outline-offset:2px}
+#banner{grid-column:1/-1;background:var(--ink);color:var(--bg);padding:10px 20px}
+#banner button{background:none;border-color:currentColor}
+#banner code{background:#8884;padding:2px 6px;border-radius:4px;user-select:all;overflow-wrap:anywhere}
+nav{grid-row:2;border-right:1px solid var(--line);overflow:auto;padding:14px 10px}
+nav button{display:flex;align-items:center;gap:8px;width:100%;text-align:left;border:0;background:none;padding:5px 8px;min-width:0}
+nav button:hover{background:var(--sunk)}
+nav button[aria-current=page]{background:var(--panel);box-shadow:inset 3px 0 var(--ink)}
+nav button .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+nav .home{font-size:19px;font-weight:700;margin-bottom:8px}
+nav .floor{margin:14px 8px 2px;color:var(--soft);font-size:13px;font-weight:600}
+nav .fm{font-weight:600}
+nav .rm{padding-left:22px}
+nav .thread{padding-left:58px;font-size:14px;color:var(--soft)}
+nav .thread.mgr{padding-left:38px;font-size:15px;font-weight:600;color:var(--ink)}
+nav .group{margin:6px 0 0 42px;color:var(--soft);font-size:12.5px}
+main{grid-row:2;overflow:hidden;display:flex;flex-direction:column;min-width:0}
+header{display:flex;align-items:center;gap:8px;padding:16px 24px;border-bottom:1px solid var(--line)}
+header .t{flex:1;min-width:0}
+h1{font-size:20px;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+header p{margin:0;color:var(--soft);font-size:13px;overflow-wrap:anywhere}
+.scroll{flex:1;overflow:auto;padding:24px}
+.em{flex:none;width:1.5em;text-align:center;font-weight:400}
+.storey{background:var(--panel);border:1px solid var(--line);border-bottom-width:5px;padding:14px 18px 18px;max-width:1100px}
+.storey+.storey{border-top:0}
+.storey:first-child{border-radius:10px 10px 0 0}
+.storey>div:first-child{display:flex;align-items:center;gap:4px;margin-bottom:10px}
+.storey h2{font-size:16px;margin:0;flex:1}
+.fmrow{border:1px solid var(--line);border-left:4px solid var(--ink);border-radius:6px;padding:9px 12px;margin-bottom:12px;font-weight:600}
+.fmrow small{font-weight:400}
+.from{display:block;color:var(--soft);font-size:12.5px;margin-bottom:2px}
+.rooms{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:12px}
+.room{display:flex;flex-direction:column;align-items:flex-start;text-align:left;min-height:92px;padding:12px 14px;background:var(--sunk);border-radius:4px;transition:background .3s}
+.room b{overflow-wrap:anywhere}.room small{color:var(--soft);margin-top:auto}
+.room.lit{background:var(--ink);color:var(--bg);border-color:var(--ink)}.room.lit small{color:inherit}
+.room.add{background:none;border-style:dashed;color:var(--soft);justify-content:center;align-items:center}
+.mgrcard{border:1px solid var(--line);border-left:4px solid var(--ink);border-radius:8px;background:var(--panel);margin-bottom:28px;padding:6px 14px 10px}
+.mgrcard>.row:first-child{font-size:17px;font-weight:700;padding:12px 6px}
+.mgrcard .tasks{margin-left:22px}.mgrcard .tasks .row:last-child{border-bottom:0}
+.mgrcard .empty{margin:10px 6px}
+.list h2{font-size:15px;margin:0 6px 4px}
+.empty{max-width:52ch;color:var(--soft)}
+.list{max-width:820px;margin:0 auto}
+.row{display:flex;align-items:center;gap:10px;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;padding:10px 6px}
+.row .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row small{color:var(--soft)}
+.msg{margin:0 0 16px;overflow-wrap:anywhere}
+.msg.user{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 14px;margin-left:12%;white-space:pre-wrap}
+.msg.assistant .p{white-space:pre-wrap}
+.msg.tool{font:12.5px/1.5 ui-monospace,Menlo,monospace;color:var(--soft);margin-bottom:6px;white-space:pre-wrap;border-left:2px solid var(--line);padding-left:10px}
+.msg.error{color:var(--ink);white-space:pre-wrap}.msg.system{color:var(--soft);font-size:13px}
+pre{background:var(--sunk);padding:12px;border-radius:6px;overflow:auto;font:13px/1.5 ui-monospace,Menlo,monospace;margin:8px 0}
+.msg code{font:13px ui-monospace,Menlo,monospace;background:var(--sunk);padding:1px 4px;border-radius:3px}.msg pre code{padding:0}
+.composer{border-top:1px solid var(--line);padding:14px 24px}
+.composer form{max-width:820px;margin:auto;display:flex;gap:10px;align-items:flex-end}
+textarea,input,select{width:100%;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:8px 10px}
+.composer button{white-space:nowrap}
+.composer textarea{resize:vertical;min-height:62px}
+dialog{border:1px solid var(--line);border-radius:12px;background:var(--panel);color:var(--ink);width:min(500px,92vw);padding:22px}
+dialog::backdrop{background:#0007}
+dialog h2{margin:0 0 14px;font-size:18px}
+label{display:block;margin-bottom:12px;font-weight:600;font-size:14px}
+label input,label textarea,label select{display:block;margin-top:4px;font-weight:400}
+label small{display:block;font-weight:400;color:var(--soft);margin-top:3px}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.actions{display:flex;justify-content:flex-end;gap:8px;margin-top:6px}
+.err{color:var(--ink);min-height:1.4em;margin:0}
+@media(max-width:720px){body{grid-template:auto 34vh 1fr/1fr}nav{border-right:0;border-bottom:1px solid var(--line)}main{grid-row:3}.scroll,header,.composer{padding-left:14px;padding-right:14px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div id="banner" hidden role="status"></div>
+<nav aria-label="Floors, rooms and threads"></nav>
+<main></main>
+<dialog></dialog>
+<script>
+const $ = s => document.querySelector(s);
+let state = { floors: [], rooms: [], threads: [] };
+let messages = [], loadedFor = null;
+const drafts = {};
+
+function h(tag, props, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) {
+    if (v == null || v === false) continue;
+    if (k.startsWith('on')) el[k] = v;
+    else if (k === 'value') el.value = v;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  el.append(...kids.flat().filter(k => k != null && k !== false));
+  return el;
+}
+async function api(method, url, body) {
+  const r = await fetch('/api/' + url, { method, headers: { 'X-Kiroom': '1', 'Content-Type': 'application/json' }, body: body && JSON.stringify(body) });
+  const data = await r.json();
+  if (!r.ok) throw new Error(data.error);
+  return data;
+}
+const attempt = p => p.catch(e => alert(e.message));
+const go = (kind, id) => { location.hash = kind ? `${kind}/${id}` : ''; };
+const view = () => { const [kind, id] = location.hash.slice(1).split('/'); return { kind, id }; };
+const threadsOf = r => state.threads.filter(t => t.roomId === r.id);
+const LABEL = { idle: 'Ready', queued: 'Waiting', running: 'Working', done: 'Done', failed: 'Failed', stopped: 'Stopped', skipped: 'Skipped' };
+const MODE = { auto: 'Auto', acceptEdits: 'File edits only', plan: 'Read and plan only', bypassPermissions: 'Full access' };
+const STATUS = { idle: '💤', queued: '⏳', running: '⚡', done: '✅', failed: '❌', stopped: '✋', skipped: '⏭️' };
+const em = (e, title) => h('span', { class: 'em', title, 'aria-hidden': title ? null : 'true', role: title && 'img', 'aria-label': title }, e);
+const status = s => em(STATUS[s], LABEL[s]);
+
+// First match wins, so specific words come before general ones.
+const EMOJI = [
+  [/\bfix|\bbug|repair|debug/, '🔧'], [/audit|review|inspect/, '🔍'],
+  [/insta|\bgram\b|photo|camera/, '📸'], [/youtube|video|\breel|\bfilm|movie|shorts/, '🎬'], [/tiktok|music|song|audio|podcast/, '🎵'],
+  [/grow|seo|audience/, '🌱'], [/\bedit/, '✂️'],
+  [/trend|analytic|kpi|metric|stats/, '📈'], [/research|study|science/, '🔬'], [/idea|viral|brainstorm|concept/, '💡'],
+  [/calendar|schedule|playbook|planner/, '📅'], [/\btest|\bcheck|\bqa\b/, '🧪'], [/design|brand|logo|\bart\b|draw/, '🎨'],
+  [/website|landing|\bweb\b|\bsite\b/, '🌐'], [/recipe|cook|food|kitchen|meal/, '🍳'], [/money|finance|budget|invoice|\btax/, '💰'],
+  [/\bshop|\bstore|\bproduct\b|\bsales/, '🛒'], [/email|mail|inbox|newsletter/, '📧'], [/market|\bads?\b|campaign|promo/, '📣'],
+  [/travel|trip|flight/, '✈️'], [/health|fitness|gym|workout/, '💪'], [/school|learn|course|class/, '🎓'], [/\bbook|\bread/, '📚'],
+  [/game/, '🎮'], [/data|report|sheet/, '📊'], [/deploy|launch|\bship|release/, '🚀'], [/secur|auth|login|password/, '🔐'],
+  [/mobile|phone|\bios\b|android|\bapp\b/, '📱'], [/\bai\b|agent|\bbot\b/, '🤖'], [/home|house|family/, '🏠'],
+  [/write|blog|note|\bdocs?\b|script|caption/, '📝'], [/build|create|make/, '🔨'], [/code|\bdev\b|\bapi\b|server/, '💻'], [/\bwork|office|business/, '💼'],
+  [/project|side/, '🧩'],
+];
+const LEADING = /^\p{Extended_Pictographic}\uFE0F?\s*/u;
+// An emoji typed at the start of a name wins over the automatic one.
+function icon(name, fallback) {
+  const own = name.match(LEADING);
+  if (own) return own[0].trim();
+  const hit = EMOJI.find(([re]) => re.test(name.toLowerCase()));
+  return hit ? hit[1] : fallback;
+}
+const plain = name => name.replace(LEADING, '') || name;
+const isManager = t => t.kind === 'manager' || t.kind === 'floor';
+const floorManager = f => state.threads.find(t => t.kind === 'floor' && t.floorId === f.id);
+const threadIcon = t => t.kind === 'floor' ? '👑' : t.kind === 'manager' ? '🧑‍💼' : icon(t.title, t.kind === 'task' ? '📌' : '💬');
+const label = (name, fallback) => `${icon(name, fallback)}\u2002${plain(name)}`;
+
+function drawNav() {
+  const v = view(), cur = (k, id) => v.kind === k && v.id === id ? 'page' : null;
+  const top = $('nav').scrollTop;
+  $('nav').replaceChildren(
+    h('button', { class: 'home', onclick: () => go(), 'aria-current': v.kind ? null : 'page' }, em('🏰'), h('span', { class: 'name' }, 'NeevKingDOM')),
+    ...state.floors.flatMap(f => [
+      h('div', { class: 'floor' }, label(f.name, '🏢')),
+      ...[floorManager(f)].filter(Boolean).map(t => h('button', { class: 'fm', onclick: () => go('thread', t.id), 'aria-current': cur('thread', t.id) }, em(threadIcon(t)), h('span', { class: 'name' }, t.title), t.status !== 'idle' && status(t.status))),
+      ...state.rooms.filter(r => r.floorId === f.id).flatMap(r => {
+        const ts = threadsOf(r), open = v.id === r.id || ts.some(t => t.id === v.id);
+        return [
+          h('button', { class: 'rm', onclick: () => go('room', r.id), 'aria-current': cur('room', r.id) }, em(icon(r.name, '🚪')), h('span', { class: 'name' }, plain(r.name)), ts.some(t => t.status === 'running') && status('running')),
+          ...(open ? navThreads(ts, cur) : []),
+        ];
+      }),
+    ]));
+  $('nav').scrollTop = top;
+}
+
+function navThreads(ts, cur) {
+  const item = t => h('button', { class: 'thread' + (t.kind === 'manager' ? ' mgr' : ''), onclick: () => go('thread', t.id), 'aria-current': cur('thread', t.id) }, em(threadIcon(t)), h('span', { class: 'name' }, plain(t.title)), t.status !== 'idle' && status(t.status));
+  const of = kind => ts.filter(t => t.kind === kind).map(item), direct = of('chat');
+  return [...of('manager'), ...of('task'), ...(direct.length ? [h('div', { class: 'group' }, 'Direct threads'), ...direct] : [])];
+}
+
+function head(title, sub, ...buttons) {
+  return h('header', {}, h('div', { class: 't' }, h('h1', {}, title), h('p', {}, sub)), ...buttons);
+}
+
+function drawOverview() {
+  const busy = state.threads.filter(t => t.status === 'running');
+  return [
+    head('All floors', busy.length ? `${busy.length} working now` : 'Nothing is running',
+      busy.length > 0 && h('button', { class: 'danger', onclick: () => attempt(api('POST', 'stop-all')) }, 'Stop all'),
+      h('button', { class: 'primary', onclick: () => floorForm() }, 'Add floor')),
+    h('div', { class: 'scroll' },
+      !state.floors.length && h('p', { class: 'empty' }, 'Add your first floor to begin. A floor groups related rooms, such as "Work" or "Side projects". Each room is one project folder with its own Room Manager.'),
+      ...state.floors.map(f => h('section', { class: 'storey' },
+        h('div', {}, h('h2', {}, label(f.name, '🏢')),
+          h('button', { class: 'plain', onclick: () => floorForm(f), 'aria-label': `Rename ${f.name}` }, 'Rename'),
+          h('button', { class: 'plain danger', 'aria-label': `Delete ${f.name}`, onclick: () => remove(`floors/${f.id}`, `Delete floor "${f.name}" with its rooms and thread history? Your project files stay.`) }, 'Delete')),
+        ...[floorManager(f)].filter(Boolean).map(t => threadRow(t, 'fmrow')),
+        h('div', { class: 'rooms' },
+          ...state.rooms.filter(r => r.floorId === f.id).map(r => {
+            const n = s => threadsOf(r).filter(t => t.status === s).length;
+            const parts = [n('running') && `⚡ ${n('running')} working`, n('queued') && `⏳ ${n('queued')} waiting`, n('failed') && `❌ ${n('failed')} failed`].filter(Boolean);
+            return h('button', { class: 'room' + (n('running') ? ' lit' : ''), onclick: () => go('room', r.id) }, h('b', {}, label(r.name, '🚪')), h('small', {}, parts.join(', ') || '💤 Quiet'));
+          }),
+          h('button', { class: 'room add', onclick: () => roomForm(f.id) }, 'Add room'))))),
+  ];
+}
+
+// alt: optional second button, { label, send }
+function composer(key, placeholder, label, disabled, send, alt) {
+  const box = h('textarea', { placeholder, 'aria-label': placeholder, value: drafts[key] || '', oninput: e => { drafts[key] = e.target.value; } });
+  const submit = async (e, how = send) => {
+    e.preventDefault();
+    const text = box.value.trim();
+    if (!text || disabled) return;
+    try { drafts[key] = ''; box.value = ''; await how(text); }
+    catch (err) { drafts[key] = box.value = text; alert(err.message); }
+  };
+  box.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) submit(e); };
+  return h('div', { class: 'composer' }, h('form', { onsubmit: e => submit(e) }, box, alt && h('button', { type: 'button', onclick: e => submit(e, alt.send) }, alt.label), h('button', { class: 'primary', disabled }, label)));
+}
+
+function threadRow(t, extra = '') {
+  return h('button', { class: 'row ' + extra, onclick: () => go('thread', t.id) }, em(threadIcon(t)), h('span', { class: 'name' }, plain(t.title)), h('small', {}, `${LABEL[t.status]} ${STATUS[t.status]}`));
+}
+
+function drawRoom(r) {
+  const mgr = threadsOf(r).find(t => t.kind === 'manager');
+  const newest = kind => threadsOf(r).filter(t => t.kind === kind).sort((a, b) => b.createdAt - a.createdAt);
+  const tasks = newest('task'), direct = newest('chat'), busy = mgr.status === 'running';
+  return [
+    head(label(r.name, '🚪'), `${r.folder} · ${MODE[r.mode]}`,
+      h('button', { onclick: () => roomForm(r.floorId, r) }, 'Settings'),
+      h('button', { class: 'plain danger', onclick: () => remove(`rooms/${r.id}`, `Delete room "${r.name}" and its thread history? Your project files stay.`) }, 'Delete')),
+    h('div', { class: 'scroll' }, h('div', { class: 'list' },
+      h('section', { class: 'mgrcard' }, threadRow(mgr),
+        tasks.length ? h('div', { class: 'tasks' }, ...tasks.map(t => threadRow(t)))
+          : h('p', { class: 'empty' }, 'Runs this room. Give it a goal below: it plans the tasks, assigns an agent to each, and checks their work.')),
+      direct.length > 0 && h('section', {}, h('h2', {}, 'Direct threads'), ...direct.map(t => threadRow(t))))),
+    composer(r.id, busy ? 'Change direction: the manager will re-plan' : 'Give the Room Manager a goal', busy ? 'Steer manager' : 'Run goal', false,
+      async text => { await api('POST', `threads/${mgr.id}/messages`, { text }); go('thread', mgr.id); },
+      { label: 'Start direct thread', send: async text => go('thread', (await api('POST', 'threads', { roomId: r.id, text })).id) }),
+  ];
+}
+
+// Builds DOM nodes, never HTML strings, so agent output cannot inject markup.
+function rich(text) {
+  return text.split(/```[^\n]*\n([\s\S]*?)(?:```|$)/).map((part, i) => i % 2
+    ? h('pre', {}, h('code', {}, part))
+    : part.trim() && h('div', { class: 'p' }, ...part.trim().split(/(`[^`\n]+`|\*\*[^*\n]+\*\*)/).map(s =>
+        /^`.+`$/.test(s) ? h('code', {}, s.slice(1, -1)) : /^\*\*.+\*\*$/.test(s) ? h('strong', {}, s.slice(2, -2)) : s)));
+}
+function message(m) {
+  if (m.role === 'tasks') {
+    return h('div', { class: 'msg' }, ...m.threadIds.map(id => state.threads.find(t => t.id === id)).filter(Boolean).map(t => threadRow(t)));
+  }
+  if (m.role === 'assignments') {
+    const all = state.threads.flatMap(t => t.assignments || []);
+    return h('div', { class: 'msg' }, ...m.ids.map(id => all.find(a => a.id === id)).filter(Boolean).map(a => {
+      const room = state.rooms.find(r => r.id === a.roomId), mgr = room && state.threads.find(t => t.roomId === room.id && t.kind === 'manager');
+      return h('button', { class: 'row', disabled: !mgr, onclick: () => go('thread', mgr.id) }, em(room ? icon(room.name, '🚪') : '🚪'),
+        h('span', { class: 'name' }, `${room ? plain(room.name) : 'Deleted room'}: ${a.title}`), h('small', {}, `${LABEL[a.status]} ${STATUS[a.status]}`));
+    }));
+  }
+  const body = m.role === 'assistant' ? rich(m.text) : [m.role === 'tool' ? `${m.name}  ${m.text}` : m.role === 'error' ? `❌ ${m.text}` : m.text];
+  return h('div', { class: 'msg ' + m.role }, m.from && h('span', { class: 'from' }, `👑 From the ${m.from}`), ...body);
+}
+
+function drawThread(t) {
+  const room = state.rooms.find(r => r.id === t.roomId), mgr = isManager(t), top = t.kind === 'floor';
+  const place = top ? state.floors.find(f => f.id === t.floorId) : room;
+  const boss = state.threads.find(x => x.id === t.parentId);
+  const busy = ['running', 'queued'].includes(t.status);
+  return [
+    head(`${threadIcon(t)} ${plain(t.title)}`, [plain(place.name), boss && 'assigned by Room Manager', !mgr && !boss && 'direct thread', `${LABEL[t.status]} ${STATUS[t.status]}`].filter(Boolean).join(' · '),
+      t.status === 'running' && h('button', { class: 'danger', onclick: () => attempt(api('POST', `threads/${t.id}/stop`)) }, 'Stop'),
+      boss ? h('button', { onclick: () => go('thread', boss.id) }, 'Back to manager') : top ? h('button', { onclick: () => go() }, 'All floors') : h('button', { onclick: () => go('room', room.id) }, 'Back to room'),
+      !mgr && h('button', { class: 'plain danger', onclick: () => remove(`threads/${t.id}`, `Delete "${t.title}"? Your project files stay.`, room) }, 'Delete')),
+    h('div', { class: 'scroll', id: 'log' }, h('div', { class: 'list' },
+      ...(loadedFor === t.id ? messages.map(message) : []),
+      loadedFor === t.id && !messages.length && h('p', { class: 'empty' }, top ? 'Give this floor a goal. The Floor Manager splits it between the rooms, and each Room Manager runs its own agents. It then checks the results across all the rooms.' : mgr ? 'Describe a goal. The manager plans small tasks, gives each to an agent, checks the results, and assigns more if something is missing.' : 'No messages yet.'))),
+    composer(t.id, t.status === 'queued' ? 'Add instructions before this task starts' : busy ? (mgr ? 'Change direction: the manager will re-plan' : 'Steer this agent while it works') : top ? 'Give the whole floor a goal' : mgr ? 'Give the manager a goal' : 'Reply to this agent', busy ? 'Steer' : mgr ? 'Run goal' : 'Send', false,
+      text => api('POST', `threads/${t.id}/messages`, { text })),
+  ];
+}
+
+function draw() {
+  drawNav();
+  const v = view(), old = $('#log'), f = document.activeElement;
+  const typing = f && f.tagName === 'TEXTAREA' && $('main').contains(f) && { a: f.selectionStart, b: f.selectionEnd };
+  const same = draw.last === location.hash;
+  const scroller = $('main .scroll'), top = scroller ? scroller.scrollTop : 0;
+  const atEnd = !old || old.scrollHeight - old.scrollTop - old.clientHeight < 80;
+  const room = v.kind === 'room' && state.rooms.find(r => r.id === v.id);
+  const thread = v.kind === 'thread' && state.threads.find(t => t.id === v.id);
+  $('main').replaceChildren(...(room ? drawRoom(room) : thread ? drawThread(thread) : drawOverview()).filter(Boolean));
+  if (thread && (atEnd || !same)) $('#log').scrollTop = $('#log').scrollHeight;
+  else if (same) $('main .scroll').scrollTop = top;
+  const box = $('main .composer textarea');
+  if (typing && same && box) { box.focus(); box.setSelectionRange(typing.a, typing.b); }
+  draw.last = location.hash;
+}
+let drawQueued = false;
+const redraw = () => { if (!drawQueued) { drawQueued = true; setTimeout(() => { drawQueued = false; draw(); }, 60); } };
+
+async function openView() {
+  const v = view();
+  draw();
+  if (v.kind === 'thread' && state.threads.some(t => t.id === v.id)) {
+    const got = await api('GET', `threads/${v.id}/messages`);
+    if (view().id !== v.id) return;
+    messages = got; loadedFor = v.id; draw.last = null; draw();
+  }
+}
+async function refresh() { state = await api('GET', 'state'); }
+
+function form(title, fields, value, save) {
+  const d = $('dialog'), err = h('p', { class: 'err', role: 'alert' });
+  d.replaceChildren(h('form', { onsubmit: async e => {
+    e.preventDefault();
+    const ok = e.target.querySelector('.primary');
+    if (ok.disabled) return;
+    ok.disabled = true;
+    try { await save(Object.fromEntries(new FormData(e.target))); d.close(); d.replaceChildren(); }
+    catch (x) { err.textContent = x.message; ok.disabled = false; }
+  } }, h('h2', {}, title), ...fields, err, h('div', { class: 'actions' },
+    h('button', { type: 'button', onclick: () => d.close() }, 'Cancel'), h('button', { class: 'primary' }, value))));
+  d.showModal();
+}
+const field = (label, input, hint) => h('label', {}, label, input, hint && h('small', {}, hint));
+function floorForm(f) {
+  form(f ? 'Rename floor' : 'Add floor', [field('Name', h('input', { name: 'name', required: true, maxlength: 200, value: f ? f.name : '' }), 'The emoji follows the name. Start the name with an emoji to choose your own.')],
+    f ? 'Save' : 'Add floor', b => f ? api('PATCH', `floors/${f.id}`, b) : api('POST', 'floors', b));
+}
+function roomForm(floorId, r) {
+  const v = r || { name: '', folder: '', mode: 'auto', model: '', parallel: 2, instructions: '' };
+  const select = (name, opts) => { const s = h('select', { name }, ...opts.map(([k, l]) => h('option', { value: k }, l))); s.value = String(v[name]); return s; };
+  const models = [['', 'CLI default'], ['opus', 'Opus'], ['sonnet', 'Sonnet'], ['haiku', 'Haiku'], ['fable', 'Fable']];
+  form(r ? 'Room settings' : 'Add room', [
+    field('Name', h('input', { name: 'name', required: true, maxlength: 200, value: v.name }), 'The emoji follows the name. Start the name with an emoji to choose your own.'),
+    field('Project folder', h('input', { name: 'folder', value: v.folder, placeholder: '~/code/my-project' }), 'Leave empty to create a new folder inside NeevKingDOM.'),
+    field('Agent permissions', select('mode', Object.entries(MODE)), 'Auto runs without asking and blocks actions it judges risky. Full access has no checks: agents can change or delete anything your Mac account can.'),
+    h('div', { class: 'two' }, field('Model', select('model', models)), field('Tasks at the same time', select('parallel', [1, 2, 3, 4].map(n => [String(n), String(n)])))),
+    field('Room instructions', h('textarea', { name: 'instructions', rows: 3, value: v.instructions }), 'Every agent in this room follows these.'),
+  ], r ? 'Save' : 'Add room', async b => {
+    if (b.mode === 'bypassPermissions' && v.mode !== b.mode && !confirm('Give agents in this room full access? They will run any command without checks, including deleting files outside the project folder.')) throw new Error('Choose another permission level, or confirm full access.');
+    if (r) return api('PATCH', `rooms/${r.id}`, b);
+    const room = await api('POST', 'rooms', { ...b, floorId });
+    await refresh(); go('room', room.id);
+  });
+}
+async function remove(url, question, backTo) {
+  if (!confirm(question)) return;
+  await attempt(api('DELETE', url));
+  backTo ? go('room', backTo.id) : go();
+}
+
+async function health() {
+  const s = await api('GET', 'health'), b = $('#banner');
+  b.hidden = s.found && s.loggedIn;
+  if (b.hidden) return;
+  b.replaceChildren(...(s.found
+    ? ['Claude CLI is not signed in. Run this in Terminal: ', h('code', {}, `"${s.bin}" auth login`)]
+    : ['Claude CLI was not found. Install Claude Code, then reload this page.']), ' ', h('button', { onclick: health }, 'Check again'));
+}
+
+window.onhashchange = openView;
+const events = new EventSource('/api/events');
+events.onopen = async () => { await refresh(); openView(); };
+events.onmessage = async e => {
+  const ev = JSON.parse(e.data);
+  if (ev.type === 'state') { await refresh(); redraw(); }
+  else if (ev.threadId === loadedFor && !messages.some(m => m.id === ev.message.id)) { messages.push(ev.message); redraw(); }
+};
+health();
+</script>
+</body>
+</html>

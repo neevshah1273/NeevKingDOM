@@ -1,0 +1,8 @@
+{
+  "name": "neevkingdom",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local control room for Claude CLI agents: floors, rooms, threads.",
+  "engines": { "node": ">=16" },
+  "scripts": { "start": "node server.js", "test": "node test/run.js" }
+}

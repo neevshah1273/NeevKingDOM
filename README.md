@@ -44,6 +44,10 @@ You can send a message while something is working:
 | Read and plan only | Look, but not change |
 | Full access | Anything your Mac account can do, with no checks, including outside the room's folder |
 
+## Search
+
+Type in the box above the thread list to show only threads whose title contains that text, in every room, managers included. Press Escape or × to clear it.
+
 ## Good to know
 
 - Agents run only while NeevKingDOM is running and the Mac is awake. To keep it awake: `caffeinate -is node server.js`

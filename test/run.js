@@ -31,6 +31,13 @@ console.log('ok  trigger times');
     const room = (await api('POST', 'rooms', { floorId: floor.id, name: 'My Room', parallel: 2, instructions: 'be brief' })).body;
     const file = f => path.join(room.folder, f), calls = () => fs.readFileSync(file('calls.log'), 'utf8').trim().split('\n').map(JSON.parse);
 
+    const page = await new Promise((ok, no) => http.get({ host: '127.0.0.1', port: PORT, path: '/' }, res => { let s = ''; res.on('data', d => s += d); res.on('end', () => ok(s)); }).on('error', no));
+    assert(page.includes("type: 'search'") && page.includes("'aria-label': 'Search threads'") && page.includes("'aria-label': 'Clear search'") && page.includes('No matching threads'));
+    const matches = eval(page.match(/const matches = ([^;]+);/)[1]);
+    assert(matches('Fix Login Bug', 'login') && matches('Fix Login Bug', '  BUG ') && matches('Fix Login Bug', '') && matches('Fix Login Bug', '   '));
+    assert(!matches('Fix Login Bug', 'logout') && !matches('Fix Login Bug', 'fixlogin'));
+    console.log('ok  page has thread search, matching ignores case and spaces');
+
     for (const headers of [{}, { 'X-Kiroom': '1', Origin: 'https://evil.test' }, { 'X-Kiroom': '1', Host: 'evil.test' }])
       assert.strictEqual((await api('POST', 'floors', { name: 'x' }, headers)).status, 403);
     assert.strictEqual((await api('GET', 'state', null, { Host: 'evil.test' })).status, 403);

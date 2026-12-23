@@ -169,22 +169,44 @@ const floorManager = f => state.threads.find(t => t.kind === 'floor' && t.floorI
 const threadIcon = t => t.kind === 'floor' ? '👑' : t.kind === 'manager' ? '🧑‍💼' : icon(t.title, t.kind === 'task' ? '📌' : '💬');
 const label = (name, fallback) => `${icon(name, fallback)}\u2002${plain(name)}`;
 
+// Search matches anywhere in a title, ignoring case; an empty query matches everything.
+const matches = (title, q) => title.toLowerCase().includes(q.trim().toLowerCase());
+let query = '';
+// The home button and search box are made once, so typing keeps focus and caret while the list below is rebuilt.
+const nav = {};
+function navShell() {
+  const set = q => { if (nav.box.value !== q) nav.box.value = q; query = q; nav.clear.hidden = !q; drawNav(); };
+  nav.home = h('button', { class: 'home', onclick: () => go() }, em('🏰'), h('span', { class: 'name' }, 'NeevKingDOM'));
+  nav.box = h('input', { type: 'search', placeholder: 'Search threads', 'aria-label': 'Search threads', 'aria-controls': 'navlist', autocomplete: 'off', spellcheck: 'false',
+    oninput: e => set(e.target.value), onkeydown: e => { if (e.key === 'Escape' && nav.box.value) { e.preventDefault(); set(''); } } });
+  nav.clear = h('button', { type: 'button', 'aria-label': 'Clear search', title: 'Clear search', hidden: true, onclick: () => { set(''); nav.box.focus(); } }, '×');
+  nav.list = h('div', { id: 'navlist' });
+  $('nav').replaceChildren(nav.home, h('div', { class: 'search', role: 'search' }, nav.box, nav.clear), nav.list);
+}
+
 function drawNav() {
   const v = view(), cur = (k, id) => v.kind === k && v.id === id ? 'page' : null;
+  const q = query.trim(), hit = t => !q || matches(t.title, q);
   const top = $('nav').scrollTop;
-  $('nav').replaceChildren(
-    h('button', { class: 'home', onclick: () => go(), 'aria-current': v.kind ? null : 'page' }, em('🏰'), h('span', { class: 'name' }, 'NeevKingDOM')),
-    ...state.floors.flatMap(f => [
+  v.kind ? nav.home.removeAttribute('aria-current') : nav.home.setAttribute('aria-current', 'page');
+  const floors = state.floors.flatMap(f => {
+    const fm = [floorManager(f)].filter(t => t && hit(t));
+    const rooms = state.rooms.filter(r => r.floorId === f.id).flatMap(r => {
+      const ts = threadsOf(r), found = ts.filter(hit), open = q || v.id === r.id || ts.some(t => t.id === v.id);
+      if (q && !found.length) return [];
+      return [
+        h('button', { class: 'rm', onclick: () => go('room', r.id), 'aria-current': cur('room', r.id) }, em(icon(r.name, '🚪')), h('span', { class: 'name' }, plain(r.name)), ts.some(t => t.status === 'running') && status('running')),
+        ...(open ? navThreads(found, cur) : []),
+      ];
+    });
+    if (q && !fm.length && !rooms.length) return [];
+    return [
       h('div', { class: 'floor' }, label(f.name, '🏢')),
-      ...[floorManager(f)].filter(Boolean).map(t => h('button', { class: 'fm', onclick: () => go('thread', t.id), 'aria-current': cur('thread', t.id) }, em(threadIcon(t)), h('span', { class: 'name' }, t.title), t.status !== 'idle' && status(t.status))),
-      ...state.rooms.filter(r => r.floorId === f.id).flatMap(r => {
-        const ts = threadsOf(r), open = v.id === r.id || ts.some(t => t.id === v.id);
-        return [
-          h('button', { class: 'rm', onclick: () => go('room', r.id), 'aria-current': cur('room', r.id) }, em(icon(r.name, '🚪')), h('span', { class: 'name' }, plain(r.name)), ts.some(t => t.status === 'running') && status('running')),
-          ...(open ? navThreads(ts, cur) : []),
-        ];
-      }),
-    ]));
+      ...fm.map(t => h('button', { class: 'fm', onclick: () => go('thread', t.id), 'aria-current': cur('thread', t.id) }, em(threadIcon(t)), h('span', { class: 'name' }, t.title), t.status !== 'idle' && status(t.status))),
+      ...rooms,
+    ];
+  });
+  nav.list.replaceChildren(...floors.length || !q ? floors : [h('p', { class: 'none', role: 'status' }, 'No matching threads')]);
   $('nav').scrollTop = top;
 }
 
@@ -420,6 +442,7 @@ async function health() {
     : ['Claude CLI was not found. Install Claude Code, then reload this page.']), ' ', h('button', { onclick: health }, 'Check again'));
 }
 
+navShell();
 window.onhashchange = openView;
 const events = new EventSource('/api/events');
 events.onopen = async () => { await refresh(); openView(); };

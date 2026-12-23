@@ -7,18 +7,33 @@ const openStore = require('./store');
 const createEngine = require('./engine');
 const { createTriggers } = require('./triggers');
 const { checkClaude } = require('./claude');
+const { buildReport } = require('./report');
+const { createRemote } = require('./remote');
 
 const PORT = Number(process.env.PORT) || 4747;
 const HOME = process.env.KIROOM_HOME || __dirname;
 const MODES = ['auto', 'acceptEdits', 'plan', 'bypassPermissions'];
 const HOSTS = [`localhost:${PORT}`, `127.0.0.1:${PORT}`];
+const AGENT_THREADS = 8; // per top-level run of an agent's thread, across all its turns
+// Full access (bypassPermissions) is off unless the user starts the server with this set.
+// Read once: nothing a running agent does can turn it on.
+const ALLOW_FULL = process.env.KIROOM_ALLOW_FULL_ACCESS === '1';
+const FULL_OFF = 'Full access is turned off. Start NeevKingDOM with KIROOM_ALLOW_FULL_ACCESS=1 to allow it.';
 
 const store = openStore(path.join(HOME, 'data'));
 const { state } = store;
-const clients = new Set();
+const clients = new Map(); // live event streams -> the remote device that opened it (null on the Mac)
 const engine = createEngine(store, e => {
-  for (const res of clients) res.write(`data: ${JSON.stringify(e)}\n\n`);
+  for (const res of clients.keys()) res.write(`data: ${JSON.stringify(e)}\n\n`);
 }, path.join(HOME, 'data/floors'));
+
+// Remote access (see remote.js). Revoking a device ends its live streams at once.
+const remote = createRemote({
+  state, save: () => store.save(), mainPort: PORT,
+  onRevoke: ids => {
+    for (const [res, id] of clients) if (id && ids.includes(id)) { clients.delete(res); res.end(); }
+  },
+});
 
 const triggers = createTriggers(state, engine);
 
@@ -28,6 +43,14 @@ const text = (v, name, max = 200) => {
   if (v.length > max) throw new Bad(`${name} is too long.`);
   return v.trim();
 };
+// A mode asked for in a request: Full access is refused while it is off.
+const checkMode = mode => {
+  if (!MODES.includes(mode)) throw new Bad('Unknown permission mode.');
+  if (mode === 'bypassPermissions' && !ALLOW_FULL) throw new Bad(FULL_OFF);
+  return mode;
+};
+// A mode as it runs: Full access saved earlier runs as Auto while it is off. Never raises a mode.
+const effectiveMode = mode => (mode === 'bypassPermissions' && !ALLOW_FULL ? 'auto' : mode);
 const find = (list, id, what) => list.find(x => x.id === id) || (() => { throw new Bad(`${what} not found.`, 404); })();
 
 function folderFor(input, name) {
@@ -46,7 +69,8 @@ function folderFor(input, name) {
 
 function roomFields(b, room = {}) {
   const name = text(b.name, 'Name');
-  const mode = b.mode || 'auto';
+  // A room keeps its own mode when edited; a new one without a mode gets the user's default.
+  const mode = b.mode ? checkMode(b.mode) : effectiveMode(room.mode || state.settings.defaultMode);
   if (!MODES.includes(mode)) throw new Bad('Unknown permission mode.');
   const model = (b.model || '').trim();
   if (model && !/^[a-zA-Z0-9][\w.[\]-]*$/.test(model)) throw new Bad('Unknown model name.');
@@ -65,8 +89,28 @@ function createRoom(b) {
   return room;
 }
 
-// What Floor Managers use to set up their own floor. Rooms they make always get Auto permissions.
-engine.createRoom = b => createRoom({ ...b, name: String(b.name).slice(0, 80), mode: 'auto' });
+// A plain chat thread. Without start it gets its title only; a message is shown in it, not sent.
+// createdBy ({ threadId, by }) marks one made by an agent or manager: it never gets a key itself.
+function createThread(room, { title, message, start = true, createdBy }) {
+  const name = text(title, 'Title', 120);
+  const first = start || message ? text(message, 'Message', 200000) : '';
+  const t = engine.newThread(room, { title: name, ...(!start && { waiting: true }), ...(createdBy && { createdBy }) });
+  if (start) engine.send(t, first);
+  else if (first) engine.post(t, { role: 'system', text: `Ready for you. Suggested first message: ${first}` });
+  return t;
+}
+
+// What Room Managers and agents use to add threads to their own room.
+engine.createThread = createThread;
+engine.agentUrl = `http://127.0.0.1:${PORT}`;
+engine.allowFullAccess = ALLOW_FULL; // the engine runs saved Full access as Auto without it
+
+// What Floor Managers use to set up their own floor. Rooms they make always get the user's
+// default permissions, never a mode of their own choosing, and never Full access while it is off.
+engine.createRoom = b => {
+  if (b.mode === 'bypassPermissions' && !ALLOW_FULL) throw new Bad(FULL_OFF);
+  return createRoom({ ...b, name: String(b.name).slice(0, 80), mode: effectiveMode(state.settings.defaultMode) });
+};
 engine.createTrigger = (mgr, input) => {
   const error = triggers.save(mgr, input);
   if (error) throw new Bad(error);
@@ -87,9 +131,28 @@ const saved = error => { if (error) throw new Bad(error); return {}; };
 const trigger = id => triggers.find(id) || (() => { throw new Bad('Trigger not found.', 404); })();
 
 const routes = {
-  'GET /api/state': () => state,
+  // Saved Full access shows as Auto while it is off, as it runs. allowFullAccess is never saved.
+  // Remote access has its own route; device token hashes are never sent.
+  'GET /api/state': () => {
+    const { remoteAuth, ...rest } = state;
+    const { remote: _, ...settings } = state.settings;
+    return {
+      ...rest, allowFullAccess: ALLOW_FULL,
+      settings: { ...settings, defaultMode: effectiveMode(state.settings.defaultMode) },
+      rooms: state.rooms.map(r => ({ ...r, mode: effectiveMode(r.mode) })),
+    };
+  },
   'GET /api/health': () => checkClaude(),
   'POST /api/stop-all': () => { engine.stopAll(); return {}; },
+  // Only the user changes these: agent tokens are refused below, and Floor Managers have no route to it.
+  'PATCH /api/settings': (_, b) => {
+    checkMode(b.defaultMode);
+    // Full access is only ever given room by room, never to every room at once
+    if (b.defaultMode === 'bypassPermissions' && b.applyToAll === true) throw new Bad('Full access cannot be applied to all rooms at once. Set it on each room instead.');
+    state.settings = { ...state.settings, defaultMode: b.defaultMode, setupDone: true };
+    if (b.applyToAll === true) state.rooms.forEach(r => { r.mode = b.defaultMode; });
+    engine.changed(); return { defaultMode: b.defaultMode, setupDone: true };
+  },
 
   'POST /api/floors': (_, b) => {
     const floor = { id: randomUUID(), name: text(b.name, 'Name') };
@@ -130,10 +193,20 @@ const routes = {
 
   'POST /api/threads': (_, b) => {
     const room = find(state.rooms, b.roomId, 'Room');
-    const prompt = text(b.text, 'Message', 200000);
-    const t = engine.newThread(room, { title: prompt.split('\n')[0].slice(0, 80) });
-    engine.send(t, prompt);
-    return t;
+    const message = text(b.text, 'Message', 200000);
+    return createThread(room, { title: message.split('\n')[0].slice(0, 80), message });
+  },
+  // For agents. The room comes only from the token their turn was given, never from the body.
+  'POST /api/agent/threads': (_, b, req) => {
+    const grant = engine.grantOf(req.headers['x-kiroom-token']);
+    if (!grant) throw new Bad('Missing or expired token.', 401);
+    if (grant.run.created >= AGENT_THREADS) throw new Bad(`This run already created ${AGENT_THREADS} threads.`, 429);
+    const t = createThread(find(state.rooms, grant.thread.roomId, 'Room'), {
+      title: b.title, message: b.message, start: b.start !== false, createdBy: { threadId: grant.thread.id, by: 'agent' },
+    });
+    grant.run.created++;
+    engine.post(grant.thread, { role: 'system', text: `🧵 Created thread ${t.title}` });
+    return { id: t.id, roomId: t.roomId, title: t.title };
   },
   'DELETE /api/threads/:id': id => {
     if (['manager', 'floor'].includes(find(state.threads, id, 'Thread').kind)) throw new Bad('Managers cannot be deleted.');
@@ -146,6 +219,17 @@ const routes = {
     return {};
   },
   'POST /api/threads/:id/stop': id => { find(state.threads, id, 'Thread'); engine.stop(id); return {}; },
+
+  // Read-only briefing from saved state and messages (see report.js); kind is floor, room or thread
+  // Asks for the app's header even though it is a GET: it reads out thread history.
+  'GET /api/report/:kind/:id': ([kind, id], _, req) => {
+    if (req.headers['x-kiroom'] !== '1') throw new Bad('Forbidden.', 403);
+    const r = ['floor', 'room', 'thread'].includes(kind) && buildReport(state, store.messages, kind, id);
+    if (!r) throw new Bad('Nothing to report on: not found.', 404);
+    return r;
+  },
+
+  ...remote.routes,
 
   'POST /api/triggers': (_, b) => saved(triggers.save(find(state.threads, b.threadId, 'Manager'), b)),
   'PATCH /api/triggers/:id': (id, b) => { const { t, tr } = trigger(id); return saved(triggers.save(t, { ...tr, ...b }, tr)); },
@@ -160,7 +244,9 @@ const routes = {
 function match(method, pathname) {
   const p = pathname.split('/');
   const id = p[3];
-  if (p.length === 3) return [routes[`${method} ${pathname}`]];
+  const two = routes[`${method} /${p[1]}/${p[2]}/:kind/:id`];
+  if (two) return p.length === 5 && p[3] && p[4] ? [two, [p[3], p[4]]] : [];
+  if (p.length === 3 || routes[`${method} ${pathname}`]) return [routes[`${method} ${pathname}`]];
   return [routes[`${method} /${p[1]}/${p[2]}/:id${p[4] ? '/' + p[4] : ''}`], id];
 }
 
@@ -174,48 +260,102 @@ function readBody(req) {
   });
 }
 
-const server = http.createServer(async (req, res) => {
-  const json = (status, body) => {
-    res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' });
+const PAGE_HEADERS = {
+  'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Frame-Options': 'DENY', 'Referrer-Policy': 'no-referrer',
+  'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
+};
+// Full access asked for in a body: a room's mode, the default, or a new room that would get a Full access default
+const wantsFull = (method, pathname, b) => b.mode === 'bypassPermissions' || b.defaultMode === 'bypassPermissions'
+  || (method === 'POST' && pathname === '/api/rooms' && !b.mode && effectiveMode(state.settings.defaultMode) === 'bypassPermissions');
+
+// One handler for both listeners; onRemote is true only for the remote listener's server.
+async function handle(req, res, onRemote) {
+  const json = (status, body, headers = {}) => {
+    res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers });
     res.end(JSON.stringify(body));
   };
   try {
     // This server can run commands on your Mac, so other websites must not reach it:
     // the Host check stops DNS rebinding; the Origin and header checks stop cross-site requests.
-    if (!HOSTS.includes(req.headers.host)) throw new Bad('Forbidden.', 403);
+    const hosts = onRemote ? [remote.host()] : HOSTS;
+    if (!hosts.includes(req.headers.host)) throw new Bad('Forbidden.', 403);
     const { origin } = req.headers;
-    if (origin && !HOSTS.some(h => origin === `http://${h}`)) throw new Bad('Forbidden.', 403);
-    if (req.method !== 'GET' && req.headers['x-kiroom'] !== '1') throw new Bad('Forbidden.', 403);
-
+    if (origin && !hosts.some(h => origin === `http://${h}`)) throw new Bad('Forbidden.', 403);
     const { pathname } = new URL(req.url, `http://${req.headers.host}`);
+    if (onRemote) {
+      // Agents only ever use 127.0.0.1: their keys and routes are refused from the network.
+      if (pathname.startsWith('/api/agent/') || req.headers['x-kiroom-token']) throw new Bad('Forbidden.', 403);
+      // Changes from another device need the page's header and a same-site Origin (plus SameSite=Strict cookies).
+      if (req.method !== 'GET' && (req.headers['x-kiroom'] !== '1' || !origin)) throw new Bad('Forbidden.', 403);
+      if (pathname === '/pair') {
+        if (req.method === 'GET') { res.writeHead(200, PAGE_HEADERS); return res.end(remote.PAIR_PAGE); }
+        if (req.method !== 'POST') throw new Bad('Not found.', 404);
+        const { device, cookie } = remote.pair(req, await readBody(req) || {});
+        return json(200, device, { 'Set-Cookie': cookie });
+      }
+      // Everything else, the page and static files included, needs a paired device.
+      if (!remote.admit(req)) {
+        if (req.method === 'GET' && pathname === '/') { res.writeHead(401, PAGE_HEADERS); return res.end(remote.LOGIN_PAGE); }
+        throw new Bad('Pair this device first: open a pairing link from the Mac.', 401);
+      }
+    }
+    if (pathname.startsWith('/api/agent/')) {
+      // Agent routes need a valid key instead of the page's header; the key is the proof here.
+      if (!engine.grantOf(req.headers['x-kiroom-token'])) throw new Bad('Missing or expired token.', 401);
+    } else {
+      if (req.method !== 'GET' && req.headers['x-kiroom'] !== '1') throw new Bad('Forbidden.', 403);
+      // An agent's token is for its own routes only, never for settings or anything else the user does.
+      if (req.headers['x-kiroom-token']) throw new Bad('Forbidden.', 403);
+    }
     if (req.method === 'GET' && pathname === '/') {
-      res.writeHead(200, {
-        'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'X-Frame-Options': 'DENY',
-        'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
-      });
+      res.writeHead(200, PAGE_HEADERS);
       return res.end(fs.readFileSync(path.join(__dirname, 'public/index.html')));
+    }
+    // Shared with the server: the page works out 'Needs attention' with the same code
+    if (req.method === 'GET' && pathname === '/attention.js') {
+      res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-store' });
+      return res.end(fs.readFileSync(path.join(__dirname, 'attention.js')));
+    }
+    // The pairing link's QR code is drawn in the page; like every file, it needs a paired device remotely
+    if (req.method === 'GET' && pathname === '/qr.js') {
+      res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-store' });
+      return res.end(fs.readFileSync(path.join(__dirname, 'public/qr.js')));
+    }
+    // Small page helpers (quoting into the message box); like every file, it needs a paired device remotely
+    if (req.method === 'GET' && pathname === '/ui.js') {
+      res.writeHead(200, { 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'no-store' });
+      return res.end(fs.readFileSync(path.join(__dirname, 'public/ui.js')));
     }
     if (req.method === 'GET' && pathname === '/api/events') {
       res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' });
       res.write('retry: 1500\n\n');
-      clients.add(res);
+      const device = remote.deviceOf(req);
+      clients.set(res, device ? device.id : null);
       req.on('close', () => clients.delete(res));
       return;
     }
     const [handler, id] = match(req.method, pathname);
     if (!handler) throw new Bad('Not found.', 404);
-    const body = req.method === 'GET' ? {} : await readBody(req);
-    json(200, await handler(id, body || {}));
+    const body = (req.method === 'GET' ? {} : await readBody(req)) || {};
+    // From another device, Full access also needs an explicit confirmation (the page asks first).
+    if (remote.isRemote(req) && wantsFull(req.method, pathname, body) && body.confirmFullAccess !== true)
+      throw new Bad('Confirm Full access to set it from another device.', 403);
+    json(200, await handler(id, body, req));
   } catch (err) {
     if (!err.status) console.error(err);
-    if (!res.headersSent) json(err.status || 500, { error: err.status ? err.message : 'Something went wrong in NeevKingDOM.' });
+    if (!res.headersSent) json(err.status || 500, { error: err.status ? err.message : 'Something went wrong in NeevKingDOM.' }, err.headers);
   }
-});
+}
+
+const server = http.createServer((req, res) => handle(req, res, false));
 
 server.on('error', err => {
   console.error(err.code === 'EADDRINUSE' ? `Port ${PORT} is in use. NeevKingDOM may already be running; or try PORT=4748 node server.js` : err);
   process.exit(1);
 });
+// The main server is for this Mac only: loopback, whatever the remote settings say.
 server.listen(PORT, '127.0.0.1', () => console.log(`NeevKingDOM is running at http://localhost:${PORT}`));
+// Only when remote access was on at start: a second server on exactly that address and port.
+remote.start((req, res) => handle(req, res, true));
 
 for (const s of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(s, () => { engine.killNow(); process.exit(0); });

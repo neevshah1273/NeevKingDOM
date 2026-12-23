@@ -2,14 +2,14 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>NeevKingDOM</title>
 <style>
 :root{color-scheme:light dark;
  --bg:light-dark(#f4f4f4,#141414);--panel:light-dark(#fff,#1e1e1e);--sunk:light-dark(#e8e8e8,#0d0d0d);
  --ink:light-dark(#1a1a1a,#ececec);--soft:light-dark(#5e5e5e,#a0a0a0);--line:light-dark(#d2d2d2,#363636)}
 *{box-sizing:border-box}
-body{margin:0;height:100vh;display:grid;grid-template:auto 1fr/270px 1fr;background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+body{margin:0;height:100vh;display:grid;grid-template:auto 1fr/var(--nav-w,270px) 1fr;background:var(--bg);color:var(--ink);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
 button,input,textarea,select{font:inherit;color:inherit}
 button{cursor:pointer;flex-shrink:0;border:1px solid var(--line);background:var(--panel);border-radius:6px;padding:6px 12px}
 button:hover{border-color:var(--ink)}
@@ -22,12 +22,20 @@ button:disabled{opacity:.5;cursor:default}
 #banner{grid-column:1/-1;background:var(--ink);color:var(--bg);padding:10px 20px}
 #banner button{background:none;border-color:currentColor}
 #banner code{background:#8884;padding:2px 6px;border-radius:4px;user-select:all;overflow-wrap:anywhere}
-nav{grid-row:2;border-right:1px solid var(--line);overflow:auto;padding:14px 10px}
+nav{grid-row:2;grid-column:1;border-right:1px solid var(--line);overflow:auto;padding:14px 10px}
 nav button{display:flex;align-items:center;gap:8px;width:100%;text-align:left;border:0;background:none;padding:5px 8px;min-width:0}
 nav button:hover{background:var(--sunk)}
 nav button[aria-current=page]{background:var(--panel);box-shadow:inset 3px 0 var(--ink)}
 nav button .name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 nav .home{font-size:19px;font-weight:700;margin-bottom:8px}
+/* Drag handle on the sidebar's right edge (hidden on phones) */
+#navgrip{grid-row:2;grid-column:1;justify-self:end;z-index:2;width:9px;margin-right:-5px;cursor:col-resize;touch-action:none;position:relative}
+#navgrip::after{content:"";position:absolute;top:0;bottom:0;left:3px;width:3px;border-radius:2px;background:transparent;transition:background .15s}
+#navgrip:hover::after,body.resizing #navgrip::after{background:var(--line)}
+#navgrip:focus-visible{outline:none}
+#navgrip:focus-visible::after{background:var(--ink)}
+body.resizing{cursor:col-resize;user-select:none;-webkit-user-select:none}
+body.resizing iframe{pointer-events:none}
 nav .floor{margin:14px 8px 2px;color:var(--soft);font-size:13px;font-weight:600}
 nav .fm{font-weight:600}
 nav .rm{padding-left:22px}
@@ -40,7 +48,7 @@ nav .search input::-webkit-search-cancel-button{display:none}
 nav .search button{position:absolute;right:4px;top:50%;transform:translateY(-50%);width:auto;padding:2px 7px;color:var(--soft);border-radius:4px}
 nav .search button:hover{color:var(--ink)}
 nav .none{margin:10px 8px;color:var(--soft);font-size:14px}
-main{grid-row:2;overflow:hidden;display:flex;flex-direction:column;min-width:0}
+main{grid-row:2;grid-column:2;overflow:hidden;display:flex;flex-direction:column;min-width:0}
 header{display:flex;align-items:center;gap:8px;padding:16px 24px;border-bottom:1px solid var(--line)}
 header .t{flex:1;min-width:0}
 h1{font-size:20px;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -77,6 +85,14 @@ header p{margin:0;color:var(--soft);font-size:13px;overflow-wrap:anywhere}
 .msg.error{color:var(--ink);white-space:pre-wrap}.msg.system{color:var(--soft);font-size:13px}
 pre{background:var(--sunk);padding:12px;border-radius:6px;overflow:auto;font:13px/1.5 ui-monospace,Menlo,monospace;margin:8px 0}
 .msg code{font:13px ui-monospace,Menlo,monospace;background:var(--sunk);padding:1px 4px;border-radius:3px}.msg pre code{padding:0}
+.attn{flex:none;border-bottom:1px solid var(--line);background:var(--panel);padding:8px 24px;max-height:30vh;overflow:auto}
+.attn h2{font-size:13px;margin:0;color:var(--soft);font-weight:600}
+.attn ul{list-style:none;margin:2px 0 0;padding:0}
+.attn .row{padding:5px 6px;font-size:14px}.attn li:last-child .row{border-bottom:0}
+.attn .row[aria-current=page]{background:var(--sunk)}
+.attn .where{color:var(--soft)}
+.attn small{max-width:45%;text-align:right}
+.attn.clear{padding-top:6px;padding-bottom:6px;color:var(--soft);font-size:13px}
 .triggers{border-bottom:1px solid var(--line);padding:6px 24px;max-height:32vh;overflow:auto;flex:none}
 .trig{display:flex;align-items:center;gap:6px;max-width:820px;margin:auto;padding:5px 0}
 .trig .what{flex:1;min-width:0}
@@ -98,18 +114,86 @@ label small{display:block;font-weight:400;color:var(--soft);margin-top:3px}
 .two{display:grid;grid-template-columns:1fr 1fr;gap:12px}
 .actions{display:flex;justify-content:flex-end;gap:8px;margin-top:6px}
 .err{color:var(--ink);min-height:1.4em;margin:0}
-@media(max-width:720px){body{grid-template:auto 34vh 1fr/1fr}nav{border-right:0;border-bottom:1px solid var(--line)}main{grid-row:3}.scroll,header,.composer{padding-left:14px;padding-right:14px}}
-@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+dialog .intro{margin:0 0 14px;color:var(--soft);font-size:14px}
+dialog.report h3{font-size:14px;margin:14px 0 4px}
+dialog.report ul{margin:0;padding-left:20px;font-size:14px}
+dialog.report li{overflow-wrap:anywhere}
+fieldset{border:0;padding:0;margin:0 0 12px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+label.choice{display:flex;gap:10px;align-items:baseline;padding:8px 10px;margin:0 0 6px;border:1px solid var(--line);border-radius:6px;cursor:pointer}
+label.choice:has(:checked){border-color:var(--ink)}
+label.choice input{display:inline;width:auto;margin:0;flex:none}
+label.choice small{display:inline;margin:0}
+#mbar{display:none}
+.remote section{border-top:1px solid var(--line);padding-top:10px;margin-top:12px}
+.remote h3{font-size:14px;margin:0 0 6px}
+.remote .warn{border-left:4px solid var(--ink);padding:6px 10px;background:var(--sunk);border-radius:4px;font-size:14px;margin:0 0 12px}
+.remote .note{color:var(--soft);font-size:13px;margin:4px 0}
+.remote .line{display:flex;gap:8px;align-items:center}
+.remote .line input{flex:1;min-width:0;font:13px ui-monospace,Menlo,monospace}
+.remote .qr{display:block;width:min(240px,100%);height:auto;margin:10px auto 0;background:#fff;border-radius:6px}
+.remote ul{list-style:none;margin:0;padding:0}
+.remote li{display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--line);padding:6px 0}
+.remote li .what{flex:1;min-width:0;overflow-wrap:anywhere}
+.remote li small{display:block;color:var(--soft)}
+.remote .row2{display:grid;grid-template-columns:1fr 7.5em;gap:12px}
+/* Quote: a small button under selected message text, and its comment dialog */
+.quotebtn{position:fixed;z-index:5;background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:600;font-size:14px;padding:4px 12px;box-shadow:0 2px 8px #0004}
+.quotebtn:hover{border-color:var(--ink)}
+dialog .quoted{margin:0 0 12px;padding:6px 10px;border-left:4px solid var(--line);background:var(--sunk);border-radius:4px;color:var(--soft);font-size:14px;white-space:pre-wrap;overflow-wrap:anywhere;max-height:30vh;overflow:auto}
+/* Phones: a top bar with a Threads toggle, needs attention first, a sticky composer, 44px touch targets */
+@media(max-width:720px){
+ body{height:100vh;height:100dvh;grid-template:auto auto auto 1fr/minmax(0,1fr);overflow:hidden}
+ #banner{grid-row:1;padding:10px max(14px,env(safe-area-inset-right)) 10px max(14px,env(safe-area-inset-left))}
+ #mbar{grid-row:2;display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--line);background:var(--panel);
+  padding:max(6px,env(safe-area-inset-top)) max(10px,env(safe-area-inset-right)) 6px max(10px,env(safe-area-inset-left))}
+ #mbar .home{flex:1;min-width:0;display:flex;align-items:center;gap:6px;border:0;background:none;font-weight:700;font-size:17px;padding:0 4px;text-align:left}
+ #mbar .home span:last-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+ nav{grid-row:3;border-right:0;border-bottom:1px solid var(--line);max-height:55vh;max-height:55dvh;padding:10px max(10px,env(safe-area-inset-right)) 10px max(10px,env(safe-area-inset-left))}
+ body:not(.navopen) nav{display:none}
+ nav .home{display:none}
+ nav .search{top:-10px}
+ nav button{min-height:44px}
+ nav .search input{min-height:44px;font-size:16px}
+ nav .search button{min-height:36px;min-width:36px}
+ main{grid-row:4;grid-column:1;min-height:0}
+ #navgrip{display:none}
+ header{flex-wrap:wrap;padding:10px max(14px,env(safe-area-inset-right)) 10px max(14px,env(safe-area-inset-left))}
+ header .t{flex:1 1 100%}
+ h1{font-size:18px}
+ .scroll{padding:14px max(14px,env(safe-area-inset-right)) 14px max(14px,env(safe-area-inset-left))}
+ .attn,.triggers{padding-left:max(14px,env(safe-area-inset-left));padding-right:max(14px,env(safe-area-inset-right));max-height:25vh;max-height:25dvh}
+ .attn small{display:none}
+ .trig{flex-wrap:wrap}.trig .what{flex:1 1 calc(100% - 2em)}
+ button{min-height:44px;min-width:44px}
+ .row{min-height:44px}
+ .msg.user{margin-left:6%}
+ .composer{padding:8px max(10px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left));background:var(--bg)}
+ .composer form{flex-wrap:wrap;gap:8px}
+ .composer textarea{flex:1 1 100%;min-height:44px;max-height:30vh;resize:none}
+ .composer button{flex:1 1 0}
+ textarea,input,select{font-size:16px;min-height:44px}
+ dialog{width:calc(100vw - 16px);max-width:none;max-height:calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom));padding:16px;overflow:auto}
+ dialog>.actions{position:sticky;bottom:-16px;background:var(--panel);padding:8px 0 4px;margin-bottom:-4px}
+ dialog .two,.remote .row2{grid-template-columns:1fr}
+ label.choice{min-height:44px}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important;scroll-behavior:auto!important}}
 </style>
 </head>
 <body>
 <div id="banner" hidden role="status"></div>
-<nav aria-label="Floors, rooms and threads"></nav>
+<div id="mbar"></div>
+<nav id="nav" aria-label="Floors, rooms and threads"></nav>
+<div id="navgrip" role="separator" aria-orientation="vertical" aria-label="Resize sidebar" aria-controls="nav" tabindex="0" title="Drag to resize, double-click to reset"></div>
 <main></main>
 <dialog></dialog>
+<script src="/attention.js"></script>
+<script src="/qr.js"></script>
+<script src="/ui.js"></script>
 <script>
 const $ = s => document.querySelector(s);
-let state = { floors: [], rooms: [], threads: [] };
+let state = { floors: [], rooms: [], threads: [], settings: { defaultMode: 'auto', setupDone: true }, allowFullAccess: false };
 let messages = [], loadedFor = null;
 const drafts = {};
 
@@ -136,6 +220,14 @@ const view = () => { const [kind, id] = location.hash.slice(1).split('/'); retur
 const threadsOf = r => state.threads.filter(t => t.roomId === r.id);
 const LABEL = { idle: 'Ready', queued: 'Waiting', running: 'Working', done: 'Done', failed: 'Failed', stopped: 'Stopped', skipped: 'Skipped' };
 const MODE = { auto: 'Auto', acceptEdits: 'File edits only', plan: 'Read and plan only', bypassPermissions: 'Full access' };
+// One line each, as in README's permissions table.
+const MODE_HINT = { auto: 'Works without asking; actions judged risky are blocked.', acceptEdits: 'Edits files; most other commands are blocked.', plan: 'Looks, but does not change anything.', bypassPermissions: 'Anything your Mac account can do, with no checks, including outside the room\'s folder.' };
+// Full access is offered only when the server was started with it allowed; saved Full access then shows as Auto.
+const FULL_OFF_NOTE = 'Full access is off. To allow it, start NeevKingDOM with KIROOM_ALLOW_FULL_ACCESS=1.';
+// From another device (see remote.js), Full access also needs its own confirmation sent with the request.
+let remoteInfo = { remote: false };
+const fullFromHere = b => (remoteInfo.remote ? { ...b, confirmFullAccess: true } : b);
+const modeChoices = () => Object.entries(MODE).filter(([k]) => k !== 'bypassPermissions' || state.allowFullAccess);
 const STATUS = { idle: '💤', queued: '⏳', running: '⚡', done: '✅', failed: '❌', stopped: '✋', skipped: '⏭️' };
 const em = (e, title) => h('span', { class: 'em', title, 'aria-hidden': title ? null : 'true', role: title && 'img', 'aria-label': title }, e);
 const status = s => em(STATUS[s], LABEL[s]);
@@ -216,6 +308,17 @@ function navThreads(ts, cur) {
   return [...of('manager'), ...of('task'), ...(direct.length ? [h('div', { class: 'group' }, 'Direct threads'), ...direct] : [])];
 }
 
+// The 'Needs attention' box: everything waiting on the user, worked out by attention.js from state.
+const ATTN = { blocked: '🔒', failed: '❌', stopped: '✋', waiting: '👋' };
+function drawAttention(v) {
+  const items = attention(state);
+  if (!items.length) return v.kind ? null : h('section', { class: 'attn clear', 'aria-label': 'Needs attention' }, '✓ All clear: nothing needs you');
+  return h('section', { class: 'attn', 'aria-label': 'Needs attention' }, h('h2', {}, `Needs attention · ${items.length}`),
+    h('ul', {}, ...items.map(a => h('li', {}, h('button', { class: 'row', onclick: () => go('thread', a.id), 'aria-current': v.kind === 'thread' && v.id === a.id ? 'page' : null },
+      em(ATTN[a.reason]), h('span', { class: 'name' }, h('span', { class: 'where' }, [a.floor, a.room].filter(Boolean).map(n => plain(n) + ' › ').join('')), plain(a.title)),
+      h('small', {}, a.text))))));
+}
+
 function head(title, sub, ...buttons) {
   return h('header', {}, h('div', { class: 't' }, h('h1', {}, title), h('p', {}, sub)), ...buttons);
 }
@@ -225,6 +328,8 @@ function drawOverview() {
   return [
     head('All floors', busy.length ? `${busy.length} working now` : 'Nothing is running',
       busy.length > 0 && h('button', { class: 'danger', onclick: () => attempt(api('POST', 'stop-all')) }, 'Stop all'),
+      h('button', { onclick: () => permissionsForm(), title: `New rooms get: ${MODE[state.settings.defaultMode]}` }, 'Permissions'),
+      h('button', { onclick: () => remotePanel(), title: 'Use NeevKingDOM from your phone or another computer' }, 'Remote access'),
       h('button', { class: 'primary', onclick: () => floorForm() }, 'Add floor')),
     h('div', { class: 'scroll' },
       !state.floors.length && h('p', { class: 'empty' }, 'Add your first floor to begin. A floor groups related rooms, such as "Work" or "Side projects". Then give its Floor Manager a goal: it sets up the rooms for you.'),
@@ -267,6 +372,7 @@ function drawRoom(r) {
   const tasks = newest('task'), direct = newest('chat'), busy = mgr.status === 'running';
   return [
     head(label(r.name, '🚪'), `${r.folder} · ${MODE[r.mode]}`,
+      reportButton('room', r.id),
       h('button', { onclick: () => roomForm(r.floorId, r) }, 'Settings'),
       h('button', { class: 'plain danger', onclick: () => remove(`rooms/${r.id}`, `Delete room "${r.name}" and its thread history? Your project files stay.`) }, 'Delete')),
     h('div', { class: 'scroll' }, h('div', { class: 'list' },
@@ -328,37 +434,146 @@ function drawThread(t) {
   const busy = ['running', 'queued'].includes(t.status);
   return [
     head(`${threadIcon(t)} ${plain(t.title)}`, [plain(place.name), boss && 'assigned by Room Manager', !mgr && !boss && 'direct thread', `${LABEL[t.status]} ${STATUS[t.status]}`].filter(Boolean).join(' · '),
+      reportButton(top ? 'floor' : t.kind === 'manager' ? 'room' : 'thread', top ? t.floorId : t.kind === 'manager' ? t.roomId : t.id),
       mgr && h('button', { onclick: () => triggerForm(t) }, 'Add trigger'),
-      t.status === 'running' && h('button', { class: 'danger', onclick: () => attempt(api('POST', `threads/${t.id}/stop`)) }, 'Stop'),
+      (t.status === 'running' || (t.status === 'queued' && t.createdBy)) && h('button', { class: 'danger', onclick: () => attempt(api('POST', `threads/${t.id}/stop`)) }, 'Stop'),
       boss ? h('button', { onclick: () => go('thread', boss.id) }, 'Back to manager') : top ? h('button', { onclick: () => go() }, 'All floors') : h('button', { onclick: () => go('room', room.id) }, 'Back to room'),
       !mgr && h('button', { class: 'plain danger', onclick: () => remove(`threads/${t.id}`, `Delete "${t.title}"? Your project files stay.`, room) }, 'Delete')),
     mgr && drawTriggers(t),
     h('div', { class: 'scroll', id: 'log' }, h('div', { class: 'list' },
       ...(loadedFor === t.id ? messages.map(message) : []),
       loadedFor === t.id && !messages.length && h('p', { class: 'empty' }, top ? 'Give this floor a goal. The Floor Manager creates any rooms and triggers it needs, then splits the work between the rooms, and each Room Manager runs its own agents. It then checks the results across all the rooms.' : mgr ? 'Describe a goal. The manager plans small tasks, gives each to an agent, checks the results, and assigns more if something is missing.' : 'No messages yet.'))),
-    composer(t.id, t.status === 'queued' ? 'Add instructions before this task starts' : busy ? (mgr ? 'Change direction: the manager will re-plan' : 'Steer this agent while it works') : top ? 'Give the whole floor a goal' : mgr ? 'Give the manager a goal' : 'Reply to this agent', busy ? 'Steer' : mgr ? 'Run goal' : 'Send', false,
+    composer(t.id, t.status === 'queued' ? 'Add instructions before it starts' : busy ? (mgr ? 'Change direction: the manager will re-plan' : 'Steer this agent while it works') : top ? 'Give the whole floor a goal' : mgr ? 'Give the manager a goal' : 'Reply to this agent', busy ? 'Steer' : mgr ? 'Run goal' : 'Send', false,
       text => api('POST', `threads/${t.id}/messages`, { text })),
   ];
 }
 
+// Phones only (hidden on wider screens by CSS): home, Stop all while anything runs, and the Threads toggle.
+function drawMbar() {
+  const open = document.body.classList.contains('navopen'), busy = state.threads.some(t => t.status === 'running');
+  $('#mbar').replaceChildren(...[
+    h('button', { class: 'home', onclick: () => go() }, em('🏰'), h('span', {}, 'NeevKingDOM')),
+    busy && h('button', { class: 'danger', onclick: () => attempt(api('POST', 'stop-all')) }, 'Stop all'),
+    h('button', { 'aria-expanded': String(open), 'aria-controls': 'nav', onclick: () => toggleNav() }, open ? 'Close' : 'Threads')].filter(Boolean));
+}
+function toggleNav(open = !document.body.classList.contains('navopen')) {
+  document.body.classList.toggle('navopen', open);
+  drawMbar();
+}
+
 function draw() {
   drawNav();
+  drawMbar();
   const v = view(), old = $('#log'), f = document.activeElement;
   const typing = f && f.tagName === 'TEXTAREA' && $('main').contains(f) && { a: f.selectionStart, b: f.selectionEnd };
   const same = draw.last === location.hash;
   const scroller = $('main .scroll'), top = scroller ? scroller.scrollTop : 0;
   const atEnd = !old || old.scrollHeight - old.scrollTop - old.clientHeight < 80;
+  const picked = same && keepSelection();
   const room = v.kind === 'room' && state.rooms.find(r => r.id === v.id);
   const thread = v.kind === 'thread' && state.threads.find(t => t.id === v.id);
-  $('main').replaceChildren(...(room ? drawRoom(room) : thread ? drawThread(thread) : drawOverview()).filter(Boolean));
+  $('main').replaceChildren(...[drawAttention(v), ...(room ? drawRoom(room) : thread ? drawThread(thread) : drawOverview())].filter(Boolean));
   if (thread && (atEnd || !same)) $('#log').scrollTop = $('#log').scrollHeight;
   else if (same) $('main .scroll').scrollTop = top;
   const box = $('main .composer textarea');
   if (typing && same && box) { box.focus(); box.setSelectionRange(typing.a, typing.b); }
+  if (picked) picked();
   draw.last = location.hash;
+  quote.update();
+  if (f === quote.btn && !quote.btn.hidden) quote.btn.focus();
 }
 let drawQueued = false;
 const redraw = () => { if (!drawQueued) { drawQueued = true; setTimeout(() => { drawQueued = false; draw(); }, 60); } };
+
+// Quote: select text in message bubbles (never headers or buttons) and press Quote to add it, with an
+// optional comment, to the thread's message box. Formatting is in ui.js (quoteBlock, appendToDraft).
+const QUOTABLE = '.msg.user,.msg.assistant,.msg.tool,.msg.error,.msg.system';
+const inContent = node => {
+  const el = node && (node.nodeType === 1 ? node : node.parentElement);
+  return !!el && !!el.closest('#log') && !!el.closest(QUOTABLE) && !el.closest('button,.from');
+};
+// The selected message text and where it is, or null if any of it is outside message content.
+function selectedQuote() {
+  const sel = getSelection();
+  if (!sel.rangeCount || sel.isCollapsed) return null;
+  const r = sel.getRangeAt(0), log = $('#log');
+  if (!log || !inContent(r.startContainer) || !inContent(r.endContainer)) return null;
+  if ([...log.querySelectorAll('button,.from,.list>:not(.msg)')].some(el => r.intersectsNode(el))) return null;
+  const text = sel.toString();
+  return text.trim() ? { text, rect: r.getBoundingClientRect(), threadId: view().id } : null;
+}
+// A redraw replaces the messages; put a selection in them back (messages only ever get added).
+function keepSelection() {
+  const sel = getSelection(), log = $('#log');
+  if (!log || !sel.rangeCount || sel.isCollapsed || !log.contains(sel.anchorNode) || !log.contains(sel.focusNode)) return null;
+  const pathOf = n => { const p = []; for (; n !== log; n = n.parentNode) p.unshift([...n.parentNode.childNodes].indexOf(n)); return p; };
+  const a = pathOf(sel.anchorNode), f = pathOf(sel.focusNode), ao = sel.anchorOffset, fo = sel.focusOffset;
+  return () => {
+    const at = p => p.reduce((n, i) => n && n.childNodes[i], $('#log'));
+    const an = at(a), fn = at(f);
+    if (an && fn) try { getSelection().setBaseAndExtent(an, ao, fn, fo); } catch { /* the text changed: let it go */ }
+  };
+}
+const quote = {
+  current: null, pressing: false,
+  btn: h('button', { type: 'button', class: 'quotebtn', 'aria-label': 'Quote selected text', title: 'Quote in your reply', hidden: true }, '❝ Quote'),
+  hide() { quote.current = null; quote.btn.hidden = true; },
+  update() {
+    // Pressing the button (or focusing it by keyboard) may clear the selection: keep what was captured.
+    if (quote.pressing || (document.activeElement === quote.btn && quote.current)) return;
+    const q = selectedQuote();
+    if (!q) return quote.hide();
+    quote.current = q;
+    const b = quote.btn, log = $('#log'), box = log.getBoundingClientRect();
+    if (q.rect.bottom < box.top || q.rect.top > box.bottom) return quote.hide(); // scrolled out of view
+    if (b.previousElementSibling !== log) log.after(b); // next in tab order after the messages
+    b.hidden = false;
+    // Below the selection, clear of phones' selection handles and their menu above it; kept on screen.
+    const gap = matchMedia('(pointer: coarse)').matches ? 28 : 10, w = b.offsetWidth, ht = b.offsetHeight, m = 8;
+    let top = q.rect.bottom + gap;
+    if (top + ht > innerHeight - m) top = q.rect.top - ht - gap;
+    b.style.top = Math.max(m, Math.min(top, innerHeight - ht - m)) + 'px';
+    b.style.left = Math.max(m, Math.min(q.rect.left + q.rect.width / 2 - w / 2, innerWidth - w - m)) + 'px';
+  },
+  open() {
+    const q = quote.current;
+    quote.pressing = false;
+    quote.hide();
+    if (!q) return;
+    const d = $('dialog');
+    let added = false;
+    const comment = h('textarea', { name: 'comment', rows: 3, autofocus: true, placeholder: 'Say what you think of it, or leave empty' });
+    comment.onkeydown = e => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); comment.form.requestSubmit(); } };
+    form('Quote', [h('p', { class: 'quoted' }, quoteBlock(q.text, '').trim()), field('Comment (optional)', comment, 'Enter adds it to your message, Shift+Enter starts a new line.')], 'Add', b => {
+      const box = view().id === q.threadId && $('main .composer textarea');
+      drafts[q.threadId] = appendToDraft(box ? box.value : drafts[q.threadId] || '', quoteBlock(q.text, b.comment));
+      if (box) box.value = drafts[q.threadId];
+      added = true;
+    });
+    d.addEventListener('close', () => {
+      const box = added && view().id === q.threadId && $('main .composer textarea');
+      if (!box) return;
+      getSelection().removeAllRanges();
+      box.value = drafts[q.threadId];
+      box.focus();
+      box.setSelectionRange(box.value.length, box.value.length);
+      box.scrollTop = box.scrollHeight;
+    }, { once: true });
+  },
+};
+quote.btn.onpointerdown = e => { e.preventDefault(); quote.pressing = !!quote.current; };
+quote.btn.onmousedown = e => e.preventDefault();
+quote.btn.onpointercancel = () => { quote.pressing = false; quote.update(); };
+// A press that ends without a click (dragged off the button) must not leave it stuck.
+document.addEventListener('pointerup', () => { if (quote.pressing) setTimeout(() => { if (quote.pressing) { quote.pressing = false; quote.update(); } }, 500); });
+quote.btn.onclick = () => quote.open();
+quote.btn.onblur = () => { if (!quote.pressing) setTimeout(quote.update); };
+let quoteQueued = false;
+const quoteSoon = () => { if (!quoteQueued) { quoteQueued = true; requestAnimationFrame(() => { quoteQueued = false; quote.update(); }); } };
+document.addEventListener('selectionchange', quoteSoon);
+for (const ev of ['mouseup', 'keyup', 'touchend']) document.addEventListener(ev, quoteSoon);
+document.addEventListener('scroll', () => { if (!getSelection().isCollapsed) quoteSoon(); }, true);
+addEventListener('resize', quoteSoon);
 
 async function openView() {
   const v = view();
@@ -384,27 +599,67 @@ function form(title, fields, value, save) {
     h('button', { type: 'button', onclick: () => d.close() }, 'Cancel'), h('button', { class: 'primary' }, value))));
   d.showModal();
 }
+// A short read-only briefing, built on the server from saved state (see report.js)
+const reportButton = (kind, id) => h('button', { onclick: () => reportView(kind, id), title: 'A short summary in plain words' }, 'Report');
+async function reportView(kind, id) {
+  const d = $('dialog'), close = h('button', { class: 'primary', onclick: () => d.close() }, 'Close');
+  const show = (...kids) => d.replaceChildren(...kids, h('div', { class: 'actions' }, close));
+  d.classList.add('report');
+  d.addEventListener('close', () => d.classList.remove('report'), { once: true });
+  show(h('h2', {}, 'Report'), h('p', { class: 'intro', role: 'status' }, 'Putting it together…'));
+  d.showModal(); close.focus();
+  try {
+    const r = await api('GET', `report/${kind}/${id}`);
+    if (!d.open) return;
+    show(h('h2', {}, r.title), ...r.sections.flatMap(s => [h('h3', {}, s.heading), h('ul', {}, ...s.lines.map(l => h('li', {}, l)))]));
+  } catch (e) {
+    if (d.open) show(h('h2', {}, 'Report'), h('p', { class: 'err', role: 'alert' }, e.message));
+  }
+  close.focus();
+}
 const field = (label, input, hint) => h('label', {}, label, input, hint && h('small', {}, hint));
 function floorForm(f) {
   form(f ? 'Rename floor' : 'Add floor', [field('Name', h('input', { name: 'name', required: true, maxlength: 200, value: f ? f.name : '' }), 'The emoji follows the name. Start the name with an emoji to choose your own.')],
     f ? 'Save' : 'Add floor', b => f ? api('PATCH', `floors/${f.id}`, b) : api('POST', 'floors', b));
 }
 function roomForm(floorId, r) {
-  const v = r || { name: '', folder: '', mode: 'auto', model: '', parallel: 2, instructions: '' };
+  const v = r || { name: '', folder: '', mode: state.settings.defaultMode, model: '', parallel: 2, instructions: '' };
   const select = (name, opts) => { const s = h('select', { name }, ...opts.map(([k, l]) => h('option', { value: k }, l))); s.value = String(v[name]); return s; };
   const models = [['', 'CLI default'], ['opus', 'Opus'], ['sonnet', 'Sonnet'], ['haiku', 'Haiku'], ['fable', 'Fable']];
   form(r ? 'Room settings' : 'Add room', [
     field('Name', h('input', { name: 'name', required: true, maxlength: 200, value: v.name }), 'The emoji follows the name. Start the name with an emoji to choose your own.'),
     field('Project folder', h('input', { name: 'folder', value: v.folder, placeholder: '~/code/my-project' }), 'Leave empty to create a new folder inside NeevKingDOM.'),
-    field('Agent permissions', select('mode', Object.entries(MODE)), 'Auto runs without asking and blocks actions it judges risky. Full access has no checks: agents can change or delete anything your Mac account can.'),
+    field('Agent permissions', select('mode', modeChoices()), state.allowFullAccess ? 'Auto runs without asking and blocks actions it judges risky. Full access has no checks: agents can change or delete anything your Mac account can.' : `Auto runs without asking and blocks actions it judges risky. ${FULL_OFF_NOTE}`),
     h('div', { class: 'two' }, field('Model', select('model', models)), field('Tasks at the same time', select('parallel', [1, 2, 3, 4].map(n => [String(n), String(n)])))),
     field('Room instructions', h('textarea', { name: 'instructions', rows: 3, value: v.instructions }), 'Every agent in this room follows these.'),
   ], r ? 'Save' : 'Add room', async b => {
-    if (b.mode === 'bypassPermissions' && v.mode !== b.mode && !confirm('Give agents in this room full access? They will run any command without checks, including deleting files outside the project folder.')) throw new Error('Choose another permission level, or confirm full access.');
+    if (b.mode === 'bypassPermissions' && (!r || r.mode !== b.mode || remoteInfo.remote) && !confirm(`Give agents in this room full access${remoteInfo.remote ? ' from this device' : ''}? They will run any command without checks, including deleting files outside the project folder.`)) throw new Error('Choose another permission level, or confirm full access.');
+    if (b.mode === 'bypassPermissions') b = fullFromHere(b);
     if (r) return api('PATCH', `rooms/${r.id}`, b);
     const room = await api('POST', 'rooms', { ...b, floorId });
     await refresh(); go('room', room.id);
   });
+}
+// first: the one-time setup on a first visit. Closing it without saving keeps Auto, so it does not ask again.
+function permissionsForm(first) {
+  const cur = first ? 'auto' : state.settings.defaultMode;
+  let saved = false;
+  form(first ? 'Welcome to NeevKingDOM' : 'Permissions', [
+    h('p', { class: 'intro' }, first ? 'Choose how much new rooms may do by default. Closing this keeps Auto. You can change it later with Permissions on the home page, and set each room on its own.' : 'The default for new rooms, including rooms Floor Managers create. Each room can still be set on its own.'),
+    h('fieldset', {}, h('legend', { class: 'sr' }, 'Default for new rooms'), ...modeChoices().map(([k, l]) => h('label', { class: 'choice' },
+      h('input', { type: 'radio', name: 'defaultMode', value: k, checked: k === cur }), h('span', {}, h('b', {}, l), ' ', h('small', {}, MODE_HINT[k]))))),
+    !state.allowFullAccess && h('p', { class: 'intro' }, FULL_OFF_NOTE),
+    h('label', { class: 'choice' }, h('input', { type: 'checkbox', name: 'applyToAll' }), h('span', {}, 'Also apply to all existing rooms (never Full access)')),
+  ].filter(Boolean), 'Save', async b => {
+    const all = b.applyToAll === 'on', n = state.rooms.length;
+    if (b.defaultMode === 'bypassPermissions' && all) throw new Error('Full access is set room by room. Untick "Also apply to all existing rooms", or choose another level.');
+    if (b.defaultMode === 'bypassPermissions' && !confirm('Make Full access the default for new rooms? Agents will run any command without checks, including deleting files outside the project folder.')) throw new Error('Choose another permission level, or confirm full access.');
+    if (all && n && b.defaultMode !== 'bypassPermissions' && !confirm(`Set all ${n} existing room${n === 1 ? '' : 's'} to ${MODE[b.defaultMode]}?`)) throw new Error('Untick "Also apply to all existing rooms", or confirm.');
+    const body = { defaultMode: b.defaultMode, applyToAll: all };
+    state.settings = await api('PATCH', 'settings', b.defaultMode === 'bypassPermissions' ? fullFromHere(body) : body);
+    saved = true;
+  });
+  if (first) $('dialog').addEventListener('close', () => { if (!saved) attempt(api('PATCH', 'settings', { defaultMode: 'auto' })); }, { once: true });
 }
 function triggerForm(t, tr) {
   const v = tr || { type: 'daily', time: '09:00', days: 'all', minutes: 360, goal: '' };
@@ -427,6 +682,103 @@ function triggerForm(t, tr) {
     field('Goal to run', h('textarea', { name: 'goal', rows: 4, required: true, value: v.goal }), 'Each run uses your Claude plan. Your Mac must be awake with NeevKingDOM running; a missed run starts when it is back, up to 12 hours late.')],
   tr ? 'Save' : 'Add trigger', b => tr ? api('PATCH', `triggers/${tr.id}`, b) : api('POST', 'triggers', { ...b, threadId: t.id }));
 }
+// Remote access (see remote.js and README): settings, pairing and devices. Only the Mac can change
+// them; a paired device sees them read-only and can sign itself out.
+const ADDR_KIND = a => (a.label === 'Tailscale' ? 'Tailscale' : a.label === 'Wi-Fi/LAN' ? 'LAN' : a.label);
+const REMOTE_WARN = 'Anyone with a pairing link, or a paired device, can control agents on this Mac. Never port-forward it or put it on the public internet.';
+async function remotePanel(shown) {
+  const d = $('dialog'), err = h('p', { class: 'err', role: 'alert' });
+  let st;
+  try { st = remoteInfo = await api('GET', 'remote'); }
+  catch (e) { return alert(e.message); }
+  const close = h('button', { type: 'button', class: 'primary', onclick: () => d.close() }, 'Close');
+  const ago = ms => (ms ? when(ms) : 'never');
+  const now = st.listening ? `On at ${st.url}` : st.enabled ? (st.error ? `On, but not running: ${st.error}` : 'On after the next start') : 'Off';
+  const devices = h('section', {}, h('h3', {}, 'Paired devices'),
+    st.devices.length ? h('ul', {}, ...st.devices.map(dv => h('li', {},
+      h('div', { class: 'what' }, h('b', {}, dv.name), dv.id === st.thisDevice && ' (this device)',
+        h('small', {}, `Paired ${ago(dv.createdAt)} · last seen ${ago(dv.lastSeen)}`)),
+      !st.remote && h('button', { onclick: () => {
+        if (!confirm(`Revoke "${dv.name}"? It is signed out at once and needs a new link to pair again.`)) return;
+        attempt(api('DELETE', `remote/devices/${dv.id}`).then(() => remotePanel()));
+      } }, 'Revoke'))))
+      : h('p', { class: 'note' }, 'No devices yet.'));
+  let body;
+  if (st.remote) {
+    body = [
+      h('p', { class: 'intro' }, `Remote access: ${now}. Address ${st.address || 'not set'}, port ${st.port}.`),
+      h('p', { class: 'warn' }, 'Change this on the Mac itself.'),
+      devices,
+      h('section', {}, h('button', { onclick: () => {
+        if (!confirm('Sign out this device? You will need a new pairing link from the Mac to use it again.')) return;
+        attempt(api('DELETE', `remote/devices/${st.thisDevice}`).then(() => location.reload()));
+      } }, 'Sign out this device')),
+    ];
+  } else {
+    const known = st.addresses.some(a => a.address === st.address);
+    const addr = h('select', { name: 'address' }, h('option', { value: '' }, 'Pick an address'),
+      ...st.addresses.map(a => h('option', { value: a.address }, `${ADDR_KIND(a)} · ${a.address}`)),
+      st.address && !known && h('option', { value: st.address }, `${st.address} (not on this Mac now)`));
+    addr.value = st.address;
+    const on = h('input', { type: 'checkbox', name: 'enabled', checked: st.enabled });
+    const port = h('input', { type: 'number', name: 'port', min: 1024, max: 65535, required: true, value: String(st.port) });
+    const save = h('form', { onsubmit: async e => {
+      e.preventDefault();
+      err.textContent = '';
+      try { await api('PATCH', 'remote', { enabled: on.checked, address: addr.value, port: Number(port.value) }); remotePanel(); }
+      catch (x) { err.textContent = x.message; }
+    } },
+      h('label', { class: 'choice' }, on, h('span', {}, h('b', {}, 'Turn on remote access'), ' ', h('small', {}, 'Off by default.'))),
+      h('div', { class: 'row2' },
+        field('Address', addr, 'LAN: phones on the same Wi-Fi. Tailscale: your own devices anywhere.'),
+        field('Port', port)),
+      h('p', { class: 'note' }, st.note),
+      err,
+      h('div', { class: 'actions' }, h('button', { class: 'primary' }, 'Save')));
+    const pairing = h('div', {});
+    const makeLink = async revokeDevices => {
+      const r = await api('POST', 'remote/secret', revokeDevices ? { revokeDevices: true } : {});
+      remotePanel(r);
+    };
+    if (shown) {
+      if (!shown.link) pairing.append(h('p', { class: 'err', role: 'alert' }, 'Pick an address and Save first, then make a new link.'));
+      else {
+        const link = h('input', { readonly: true, value: shown.link, 'aria-label': 'Pairing link', onfocus: e => e.target.select() });
+        const copy = h('button', { type: 'button', onclick: async () => {
+          try { await navigator.clipboard.writeText(shown.link); } catch { link.select(); document.execCommand('copy'); }
+          copy.textContent = 'Copied';
+        } }, 'Copy');
+        pairing.append(h('p', { class: 'note' }, 'Shown once. Open it on the phone, or scan the code with its camera.'), h('div', { class: 'line' }, link, copy));
+        try {
+          const code = qrCode(shown.link), n = code.size + 8, ns = 'http://www.w3.org/2000/svg';
+          const svg = document.createElementNS(ns, 'svg'), path = document.createElementNS(ns, 'path');
+          svg.setAttribute('viewBox', `0 0 ${n} ${n}`); svg.setAttribute('class', 'qr'); svg.setAttribute('role', 'img'); svg.setAttribute('aria-label', 'QR code of the pairing link');
+          svg.setAttribute('shape-rendering', 'crispEdges');
+          path.setAttribute('d', qrPath(code)); path.setAttribute('fill', '#000');
+          svg.append(path); pairing.append(svg);
+        } catch { /* the link alone still works */ }
+        if (!st.listening) pairing.append(h('p', { class: 'note' }, 'The link works once remote access is on and NeevKingDOM has been restarted.'));
+      }
+    }
+    body = [
+      h('p', { class: 'intro' }, `Use NeevKingDOM from your phone or another computer. Now: ${now}.`),
+      h('p', { class: 'warn' }, REMOTE_WARN),
+      st.restartNeeded && h('p', { class: 'warn' }, 'Saved. Restart NeevKingDOM for these settings to take effect.'),
+      save,
+      h('section', {}, h('h3', {}, 'Pair a device'),
+        h('p', { class: 'note' }, 'Makes a one-time link. A new link replaces the old one; devices already paired stay paired.'),
+        h('div', { class: 'line' },
+          h('button', { onclick: () => attempt(makeLink(false)) }, 'Pair a device'),
+          h('button', { class: 'plain', onclick: () => confirm('Regenerate the secret? Old links stop working and every paired device is signed out.') && attempt(makeLink(true)) }, 'Regenerate secret')),
+        pairing),
+      devices,
+    ];
+  }
+  d.classList.add('remote');
+  d.addEventListener('close', () => d.classList.remove('remote'), { once: true });
+  d.replaceChildren(h('h2', {}, 'Remote access'), ...body.filter(Boolean), h('div', { class: 'actions' }, close));
+  if (!d.open) d.showModal();
+}
 async function remove(url, question, backTo) {
   if (!confirm(question)) return;
   await attempt(api('DELETE', url));
@@ -442,10 +794,63 @@ async function health() {
     : ['Claude CLI was not found. Install Claude Code, then reload this page.']), ' ', h('button', { onclick: health }, 'Check again'));
 }
 
+// Resizable sidebar: drag the handle (mouse, pen or touch), or use the arrow keys, Home and End on it.
+// Double-click or Enter resets. The width (pure logic in ui.js) is saved, but not used at phone widths.
+const navGrip = (() => {
+  const key = 'kiroom.navWidth', grip = $('#navgrip'), phone = matchMedia('(max-width:720px)');
+  const vw = () => document.documentElement.clientWidth || innerWidth;
+  const saved = () => { try { return localStorage.getItem(key); } catch { return null; } };
+  const store = w => { try { w == null ? localStorage.removeItem(key) : localStorage.setItem(key, String(w)); } catch {} };
+  let width = clampWidth(saved(), vw()), drag = null;
+  const apply = w => {
+    width = clampWidth(w, vw());
+    document.documentElement.style.setProperty('--nav-w', width + 'px');
+    grip.setAttribute('aria-valuemin', NAV_MIN);
+    grip.setAttribute('aria-valuemax', maxWidth(vw()));
+    grip.setAttribute('aria-valuenow', width);
+    grip.setAttribute('aria-valuetext', width + ' pixels');
+  };
+  const reset = () => { store(null); apply(NAV_DEFAULT); };
+  grip.onpointerdown = e => {
+    if (phone.matches || (e.pointerType === 'mouse' && e.button !== 0)) return;
+    e.preventDefault();
+    grip.setPointerCapture(e.pointerId);
+    drag = { id: e.pointerId, x: e.clientX, w: width };
+    document.body.classList.add('resizing');
+  };
+  grip.onpointermove = e => { if (drag && e.pointerId === drag.id) apply(drag.w + e.clientX - drag.x); };
+  const end = e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const moved = width !== drag.w;
+    drag = null;
+    document.body.classList.remove('resizing');
+    if (moved) store(width);
+  };
+  grip.onpointerup = grip.onpointercancel = grip.onlostpointercapture = end;
+  grip.ondblclick = e => { e.preventDefault(); reset(); };
+  grip.onkeydown = e => {
+    if (phone.matches || e.altKey || e.ctrlKey || e.metaKey) return;
+    if (e.key === 'Enter') { e.preventDefault(); reset(); return; }
+    const next = stepWidth(width, e.key, e.shiftKey, vw());
+    if (next == null) return;
+    e.preventDefault();
+    apply(next);
+    store(width);
+  };
+  // Re-clamp to the window, but keep the saved value so a wider window gets it back.
+  addEventListener('resize', () => apply(saved() == null ? NAV_DEFAULT : saved()));
+  apply(width);
+  return { reset };
+})();
+
 navShell();
-window.onhashchange = openView;
+window.onhashchange = () => { document.body.classList.remove('navopen'); quote.hide(); openView(); };
 const events = new EventSource('/api/events');
-events.onopen = async () => { await refresh(); openView(); };
+events.onopen = async () => {
+  await refresh(); openView();
+  remoteInfo = await api('GET', 'remote').catch(() => remoteInfo);
+  if (!state.settings.setupDone && !$('dialog').open && !permissionsForm.shown) { permissionsForm.shown = true; permissionsForm(true); }
+};
 events.onmessage = async e => {
   const ev = JSON.parse(e.data);
   if (ev.type === 'state') { await refresh(); redraw(); }

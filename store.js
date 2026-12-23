@@ -10,6 +10,8 @@ module.exports = function openStore(dir) {
   const state = fs.existsSync(file)
     ? JSON.parse(fs.readFileSync(file, 'utf8'))
     : { floors: [], rooms: [], threads: [] };
+  // Older state files have no settings; setup then shows once, as on a fresh start.
+  state.settings = { defaultMode: 'auto', setupDone: false, ...state.settings };
 
   const log = id => path.join(threadsDir, `${id}.jsonl`);
 

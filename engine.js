@@ -9,6 +9,9 @@ const MAX_TASKS = 8;   // per round
 const MAX_ROUNDS = 3;
 const ROOMS_AT_ONCE = 2;  // per Floor Manager
 const MAX_NEW_ROOMS = 5;  // per reply
+const MAX_NEW_THREADS = 8;  // per Room Manager goal, across all its replies
+const SPAWNED_AT_ONCE = 4;  // threads made by agents or managers, running at once across the app
+const MAX_PURPOSES = 9;  // task threads per room, one per purpose, reused by later tasks
 
 function replySchema(extra = {}, top = {}) {
   const properties = {
@@ -42,11 +45,26 @@ Reply fields: summary (short, for the user), done, tasks. There are three ways t
 - Goal met: done true, no tasks. Anything waiting for you to succeed, such as publishing, starts right away.
 - Goal failed: done false, no tasks. Use this when the goal cannot be met, or when it was to check something and the check did not pass, even though the checking itself is complete. Anything waiting for you to succeed then stays off. Say what is wrong in summary.`;
 
+// Every project keeps its tests in step with its code; given to Room Managers and to every agent.
+const SPEC_FILES = 'the matching spec file (one <module>.spec.js per module in test/, or the project\'s own test convention if it has one)';
+const SPEC_RULE = `When your work adds or changes code, also add or update ${SPEC_FILES}. The work isn't done until the project's tests pass.`;
+
 const ROOM_MANAGER = `You are the Room Manager. You never do the work yourself: you split a goal into small tasks, and separate agents carry them out in this folder. You can read files to plan and to check results.
 Rules for tasks:
-- Each agent sees only its own prompt, so make every prompt self-contained: context, exact files, and what done looks like.
+- Each agent sees only its own prompt and its purpose thread's earlier work, so make every prompt self-contained: context, exact files, and what done looks like.
 - dependsOn lists the zero-based positions of EARLIER tasks in the same list that must finish first. Tasks that touch the same files must depend on each other, because independent tasks can run at the same time.
-${RULES}`;
+- purpose: a short label for the kind of work, such as UI, Server, Tests or Docs. Tasks with the same purpose go to the same agent thread in this room, which keeps its conversation and history from earlier tasks, and run one after another. Reuse an existing purpose (listed below) whenever the work fits it. Keep purposes few and broad: a room has at most ${MAX_PURPOSES}, and work for a new purpose beyond that goes to the closest existing one.
+- When a task adds or changes code, its prompt must say to also add or update ${SPEC_FILES}, and that the task isn't done until the project's tests pass.
+You can also create standing threads in this room: named conversations the user keeps coming back to. The app saves them; never try to write its files yourself.
+Rules for newThreads:
+- Create them only when the user asks for threads (for example "a thread for bug reports"). Work to be done now and checked by you belongs in tasks. Otherwise leave it empty.
+- title: a short name. message: the thread's first message, self-contained. start: true runs it now with that message; false leaves it waiting for the user.
+- At most ${MAX_NEW_THREADS} for one goal, across all your replies. They are created once, in this room, from the reply that lists them, so never list them again.
+- When the user only wants threads, return them with done true and no tasks.
+${RULES}
+${SPEC_RULE}`;
+
+const AGENT_NOTE = `To create a thread in this room, only when the user asks for one, run: curl -s -X POST "$KIROOM_URL/api/agent/threads" -H "X-Kiroom-Token: $KIROOM_TOKEN" -H "Content-Type: application/json" -d '{"title":"Short name","message":"Its first message","start":true}'. start false leaves it waiting for the user. Never write NeevKingDOM's data/ folder yourself.`;
 
 const FLOOR_MANAGER = `You are the Floor Manager. You are in charge of the Room Managers on your floor. You never do the work yourself: you split a goal into one assignment per room that is needed, and each Room Manager plans and runs its own agents. You can read files in every room's folder to plan and to check results.
 Rules for tasks (your assignments):
@@ -72,11 +90,16 @@ module.exports = function createEngine(store, broadcast, floorsDir) {
   const running = new Map();   // threadId -> current run, from runTurn
   const inbox = new Map();     // threadId -> messages that arrived too late for the current turn
   const missions = new Map();  // manager threadId -> { cancelled, notes, children }
+  const grants = new Map();    // one-off token -> { thread, run }, while that agent's turn runs
+  const spawnedRunning = new Set(); // ids of threads made by an agent or manager that are running now
+  const waitlist = [];         // { id, text } for those threads, waiting for a free slot, in order
 
   const thread = id => state.threads.find(t => t.id === id);
   const roomOf = t => state.rooms.find(r => r.id === t.roomId);
   const managerOf = room => state.threads.find(t => t.kind === 'manager' && t.roomId === room.id);
   const isBusy = id => inbox.has(id) || missions.has(id);
+  // Full access saved earlier runs as Auto unless the server allows it (see server.js)
+  const runMode = mode => (mode === 'bypassPermissions' && !api.allowFullAccess ? 'auto' : mode);
 
   function changed() { store.save(); broadcast({ type: 'state' }); }
   function post(t, msg) {
@@ -97,6 +120,13 @@ module.exports = function createEngine(store, broadcast, floorsDir) {
     return t;
   }
 
+  // A thread made by an agent or a manager (createdBy), or under one, never gets a key of its
+  // own, so agent-made threads cannot make more threads.
+  function isSpawned(t) {
+    for (let x = t, depth = 0; x && depth < 20; x = x.parentId && thread(x.parentId), depth++) if (x.createdBy) return true;
+    return false;
+  }
+
   // Floor Managers belong to no room, so they work from an empty folder of their own.
   function placeOf(t) {
     if (t.kind !== 'floor') return roomOf(t);
@@ -105,44 +135,61 @@ module.exports = function createEngine(store, broadcast, floorsDir) {
     return { folder, mode: 'auto' };
   }
 
-  async function turn(t, prompt, extra = {}) {
+  // Agents in a room get a token, valid for this turn only, that lets them ask the app for
+  // threads in their own room (see server.js). Managers, Floor Managers and threads made by an
+  // agent or manager get none. Every token of one run shares that run's count of threads made.
+  async function turn(t, prompt, extra = {}, own = { created: 0 }) {
     const room = placeOf(t);
-    let run;
+    const token = t.kind !== 'floor' && !extra.schema && api.agentUrl && !isSpawned(t) ? randomUUID() : null;
+    if (token) grants.set(token, { thread: t, run: own });
+    let run, res;
     try {
       run = runTurn({
-        cwd: room.folder, prompt, mode: room.mode, model: room.model, sessionId: t.sessionId,
-        system: room.instructions || undefined,
+        cwd: room.folder, prompt, mode: runMode(room.mode), model: room.model, sessionId: t.sessionId,
+        system: [room.instructions, token && AGENT_NOTE, SPEC_RULE].filter(Boolean).join('\n\n'),
+        env: token ? { KIROOM_URL: api.agentUrl, KIROOM_TOKEN: token } : {},
         onSession: id => { if (t.sessionId !== id) { t.sessionId = id; store.save(); } },
         onMessage: m => post(t, m),
         ...extra,
       });
+      if (run.child) running.set(t.id, run);
+      res = await run.done;
     } catch (err) {
       return { ok: false, error: err.message };
+    } finally {
+      grants.delete(token);
+      running.delete(t.id);
     }
-    if (run.child) running.set(t.id, run);
-    const res = await run.done;
-    running.delete(t.id);
     t.cost += res.cost || 0;
     if (run.child && run.child.stoppedByUser) return { ...res, ok: false, stopped: true, error: 'Stopped.' };
+    // Kept on the thread too, so 'Needs attention' can see it from state alone (see attention.js)
     if (res.denied && res.denied.length) {
-      post(t, { role: 'system', text: `Blocked by this room's permissions: ${[...new Set(res.denied)].join(', ')}` });
-    }
+      t.blocked = [...new Set(res.denied)];
+      post(t, { role: 'system', text: `Blocked by this room's permissions: ${t.blocked.join(', ')}` });
+    } else if (res.ok) delete t.blocked;
     return res;
   }
 
   async function runThread(t, prompt) {
+    delete t.waiting; // set by createThread for a thread left for the user
+    const spawned = isSpawned(t);
+    if (spawned) spawnedRunning.add(t.id); // taken before any await, so the cap holds
     post(t, { role: 'user', text: prompt });
-    const late = [], texts = [];
+    const late = [], texts = [], own = { created: 0 }; // own: shared by every turn of this run
     inbox.set(t.id, late);
     let res, next = prompt;
-    do {
-      const pending = turn(t, next);
-      setStatus(t, 'running');
-      res = await pending;
-      if (res.text) texts.push(res.text);
-      next = late.splice(0).join('\n\n');
-    } while (next && !res.stopped);
-    inbox.delete(t.id);
+    try {
+      do {
+        const pending = turn(t, next, {}, own);
+        setStatus(t, 'running');
+        res = await pending;
+        if (res.text) texts.push(res.text);
+        next = late.splice(0).join('\n\n');
+      } while (next && !res.stopped);
+    } finally {
+      inbox.delete(t.id);
+      if (spawned) { spawnedRunning.delete(t.id); startWaiting(); }
+    }
     res = { ...res, text: texts.join('\n\n') };
     if (!res.ok) post(t, { role: res.stopped ? 'system' : 'error', text: res.error });
     setStatus(t, res.ok ? 'done' : res.stopped ? 'stopped' : 'failed');
@@ -181,27 +228,94 @@ module.exports = function createEngine(store, broadcast, floorsDir) {
     }
   }
 
+  // A room's task threads that have a purpose. Older task threads have none and are not reused.
+  const purposeKey = s => (typeof s === 'string' ? s : '').trim().toLowerCase();
+  const purposeThreads = room => state.threads.filter(t => t.kind === 'task' && t.roomId === room.id && purposeKey(t.purpose));
+  const lastUsed = t => t.usedAt || t.updatedAt || t.createdAt || 0;
+
+  // The thread for a task's purpose: the room's existing one, else a new one titled with the
+  // purpose, else (at MAX_PURPOSES) the closest existing one by shared words, or the least
+  // recently used.
+  function purposeThread(mgr, room, p) {
+    // One line: the purpose is listed back in the manager's prompt (see brief)
+    const purpose = String(purposeKey(p.purpose) ? p.purpose : p.title || 'Task').replace(/\s+/g, ' ').trim().slice(0, 60);
+    const kept = purposeThreads(room);
+    const same = kept.find(t => purposeKey(t.purpose) === purposeKey(purpose));
+    if (same) return same;
+    if (kept.length < MAX_PURPOSES) return newThread(room, { kind: 'task', parentId: mgr.id, title: purpose, purpose, status: 'queued' });
+    const words = x => new Set(purposeKey(x).split(/\W+/).filter(Boolean));
+    const want = words(purpose);
+    const overlap = t => [...new Set([...words(t.purpose), ...words(t.title)])].filter(w => want.has(w)).length;
+    const best = Math.max(...kept.map(overlap));
+    const to = best > 0 ? kept.find(t => overlap(t) === best) : kept.reduce((a, b) => (lastUsed(b) < lastUsed(a) ? b : a));
+    post(mgr, { role: 'system', text: `Room has ${MAX_PURPOSES} purpose threads; sent "${purpose}" to "${to.purpose}".` });
+    return to;
+  }
+
   const depsOf = (p, i) => (p.dependsOn || []).filter(d => Number.isInteger(d) && d >= 0 && d < i);
 
   const roomRole = {
-    schema: replySchema(),
+    schema: replySchema({ purpose: { type: 'string' } }, { newThreads: list({ title: { type: 'string' }, message: { type: 'string' }, start: { type: 'boolean' } }) }),
     brief(mgr) {
-      const { instructions } = roomOf(mgr);
-      return { system: [ROOM_MANAGER, instructions && `Room instructions:\n${instructions}`].filter(Boolean).join('\n\n') };
+      const room = roomOf(mgr), { instructions } = room;
+      const kept = purposeThreads(room).map(t => `- ${t.purpose} (thread "${t.title}", last used ${new Date(lastUsed(t)).toISOString()})`);
+      const purposes = `Purpose threads in this room (${kept.length} of ${MAX_PURPOSES}):\n${kept.join('\n') || '(none yet)'}`;
+      return { system: [ROOM_MANAGER, purposes, instructions && `Room instructions:\n${instructions}`].filter(Boolean).join('\n\n') };
     },
+    // Creates the standing threads in a reply, always in the manager's own room.
+    // A title this manager already used in this room (trimmed, any case) is skipped, so
+    // replying again in a later round or mission never makes the same thread twice.
+    // At most MAX_NEW_THREADS across every reply of one mission, not just per reply.
+    setUp(mgr, reply, _rooms, mission = {}) {
+      const room = roomOf(mgr);
+      const key = s => s.trim().toLowerCase();
+      const had = new Set(state.threads.filter(t => t.roomId === room.id && t.createdBy && t.createdBy.threadId === mgr.id).map(t => key(t.title)));
+      const skipped = [];
+      let made = 0;
+      const asked = reply.newThreads || [], left = MAX_NEW_THREADS - (mission.threadsMade || 0);
+      if (asked.length > left) post(mgr, { role: 'error', text: `Left out ${asked.length - left} thread(s): at most ${MAX_NEW_THREADS} are created for one goal.` });
+      for (const x of asked.slice(0, left)) {
+        // A missing or non-text title is refused, not saved as "undefined"
+        const title = x && typeof x.title === 'string' ? x.title : '';
+        if (key(title) && had.has(key(title.slice(0, 120)))) { skipped.push(title.trim().slice(0, 60)); continue; }
+        try {
+          const t = api.createThread(room, { title: title.slice(0, 120), message: x.message, start: x.start === true, createdBy: { threadId: mgr.id, by: 'manager' } });
+          had.add(key(t.title));
+          made++;
+          mission.threadsMade = (mission.threadsMade || 0) + 1;
+          post(mgr, { role: 'system', text: `🧵 Created thread ${t.title}${x.start === true ? ' and started it' : ''}` });
+        } catch (err) {
+          post(mgr, { role: 'error', text: `Could not add thread "${title.slice(0, 60)}": ${err.message}` });
+        }
+      }
+      if (skipped.length) post(mgr, { role: 'system', text: `Skipped ${skipped.map(s => `"${s}"`).join(', ')}: already created by this manager.` });
+      return { problems: [], made, skipped: skipped.length };
+    },
+    // Every task goes to its room's thread for that purpose, so it resumes that thread's session
+    // and history. Tasks sharing a thread run one after another (ready() waits while it is busy).
     async run(mgr, mission, planned) {
       const room = roomOf(mgr);
-      const jobs = planned.map((p, i) => {
-        const t = newThread(room, { kind: 'task', parentId: mgr.id, title: p.title.slice(0, 120), status: 'queued' });
-        return {
-          title: t.title, threadId: t.id, deps: depsOf(p, i), state: 'queued', result: '',
+      const jobs = [];
+      const sameThread = (t, states) => jobs.some(o => o.threadId === t.id && states.includes(o.state));
+      planned.forEach((p, i) => {
+        const t = purposeThread(mgr, room, p);
+        if (!isBusy(t.id)) setStatus(t, 'queued'); // else the user is talking to it; it waits
+        const job = {
+          title: p.title.slice(0, 120), threadId: t.id, deps: depsOf(p, i), state: 'queued', result: '',
           gone: () => !thread(t.id),
-          ready: () => true,
-          start: () => runThread(t, [p.prompt, ...(t.notes || [])].join('\n\n')),
-          onSkip: stopped => setStatus(t, stopped ? 'stopped' : 'skipped'),
+          ready: () => !isBusy(t.id) && !sameThread(t, ['running']),
+          start: () => {
+            const notes = t.notes || [];
+            delete t.notes;
+            t.usedAt = Date.now();
+            return runThread(t, [p.prompt, ...notes].join('\n\n'));
+          },
+          onEnd: () => { if (thread(t.id) && sameThread(t, ['queued'])) setStatus(t, 'queued'); },
+          onSkip: stopped => { if (!sameThread(t, ['queued', 'running'])) setStatus(t, stopped ? 'stopped' : 'skipped'); },
         };
+        jobs.push(job);
       });
-      post(mgr, { role: 'tasks', threadIds: jobs.map(j => j.threadId), text: `Assigned ${jobs.length} task(s)` });
+      post(mgr, { role: 'tasks', threadIds: [...new Set(jobs.map(j => j.threadId))], text: `Assigned ${jobs.length} task(s)` });
       await runJobs(mission, jobs, room.parallel);
       return jobs;
     },
@@ -229,7 +343,8 @@ ${api.appNote}\n\n` };
         rooms.push(attempt(`room "${r.name}"`, () => {
           const shared = /^room:(\d+)$/.exec(r.folder.trim());
           if (shared && !rooms[shared[1]]) throw new Error('the room it shares a folder with does not exist.');
-          const room = api.createRoom({ floorId: mgr.floorId, name: r.name, instructions: r.instructions, folder: shared ? rooms[shared[1]].folder : r.folder, parallel: 2 });
+          // mode is not in the reply schema; passed on so server.js refuses one if a reply has it
+          const room = api.createRoom({ floorId: mgr.floorId, name: r.name, instructions: r.instructions, folder: shared ? rooms[shared[1]].folder : r.folder, parallel: 2, mode: r.mode });
           post(mgr, { role: 'room', roomId: room.id, text: `Created room ${room.name}: ${room.instructions}` });
           return room;
         }));
@@ -301,9 +416,9 @@ ${api.appNote}\n\n` };
           res = await managerTurn(mgr, role, `Your last reply was not acted on.${notes}\n\nReply again with every task still needed.`);
           continue;
         }
-        let { rooms } = res;
+        let { rooms } = res, threadsMade = 0;
         if (role.setUp) {
-          const made = role.setUp(mgr, res.reply, rooms);
+          const made = role.setUp(mgr, res.reply, rooms, mission);
           if (made.problems.length && !mission.retriedSetup) {
             mission.retriedSetup = true;
             res = await managerTurn(mgr, role, `Part of your setup failed, and none of your tasks were started:\n${made.problems.join('\n')}\n\nEverything else in it was created and is in the lists above, with current numbers. Reply again with only the corrected rooms and triggers, and every task still needed. Write the summary for the user as the full, final setup, without mentioning this correction.`);
@@ -311,8 +426,10 @@ ${api.appNote}\n\n` };
           }
           made.problems.forEach(p => post(mgr, { role: 'error', text: p }));
           rooms = made.rooms;
+          threadsMade = (made.made || 0) + (made.skipped || 0); // a duplicate was made before
         }
-        if (res.reply.done || !res.reply.tasks.length) { final = res.reply.done ? 'done' : 'failed'; break; }
+        // A reply that only creates threads has done its job
+        if (res.reply.done || !res.reply.tasks.length) { final = res.reply.done || threadsMade ? 'done' : 'failed'; break; }
         if (round > MAX_ROUNDS) {
           error = `Stopped after ${MAX_ROUNDS} rounds with work left. ${summary}`;
           post(mgr, { role: 'error', text: `Stopped after ${MAX_ROUNDS} rounds with work left. Send a message to continue.` });
@@ -347,7 +464,25 @@ ${api.appNote}\n\n` };
     setTimeout(() => { if (running.get(id) === run) signal('SIGKILL'); }, 4000).unref();
   }
 
+  // Starts threads from the waitlist while slots are free. Stopped or deleted ones are dropped.
+  function startWaiting() {
+    while (spawnedRunning.size < SPAWNED_AT_ONCE && waitlist.length) {
+      const { id, text } = waitlist.shift();
+      const t = thread(id);
+      if (!t || t.status !== 'queued') continue;
+      const notes = t.notes || [];
+      delete t.notes;
+      run(t, [text, ...notes].join('\n\n'));
+    }
+  }
+
   function stop(id) {
+    const queued = waitlist.findIndex(w => w.id === id);
+    if (queued >= 0) {
+      waitlist.splice(queued, 1);
+      const t = thread(id);
+      if (t) { post(t, { role: 'system', text: 'Stopped before it started.' }); setStatus(t, 'stopped'); }
+    }
     const mission = missions.get(id);
     if (mission) {
       mission.cancelled = true;
@@ -360,7 +495,7 @@ ${api.appNote}\n\n` };
     if (t.status === 'queued') {
       t.notes = [...(t.notes || []), text];
       store.save();
-      post(t, { role: 'system', text: `Added to this task before it starts: ${text}` });
+      post(t, { role: 'system', text: `Added to its instructions before it starts: ${text}` });
       return;
     }
     post(t, { role: 'user', text });
@@ -376,11 +511,23 @@ ${api.appNote}\n\n` };
     if (!run || !run.steer(text)) inbox.get(t.id).push(text);
   }
 
-  // Starts a thread, or steers it if it is already working.
-  function send(t, text, from) {
-    if (isBusy(t.id) || t.status === 'queued') return steer(t, text);
+  function run(t, text, from) {
     (['manager', 'floor'].includes(t.kind) ? runMission : runThread)(t, text, from)
       .catch(err => { console.error(err); setStatus(t, 'failed'); });
+  }
+
+  // Starts a thread, or steers it if it is already working. A thread made by an agent or
+  // manager waits, queued, while SPAWNED_AT_ONCE of those are already running.
+  function send(t, text, from) {
+    if (isBusy(t.id) || t.status === 'queued') return steer(t, text);
+    if (t.kind === 'chat' && isSpawned(t) && spawnedRunning.size >= SPAWNED_AT_ONCE) {
+      delete t.waiting;
+      waitlist.push({ id: t.id, text });
+      post(t, { role: 'system', text: `Waiting to start: at most ${SPAWNED_AT_ONCE} threads made by agents or managers run at once.` });
+      setStatus(t, 'queued');
+      return;
+    }
+    run(t, text, from);
   }
 
   const newFloorManager = floor => newThread(null, { kind: 'floor', floorId: floor.id, title: 'Floor Manager' });
@@ -391,8 +538,9 @@ ${api.appNote}\n\n` };
   store.save();
 
   const api = {
-    newThread, newFloorManager, send, stop, isBusy, changed,
-    stopAll() { [...missions.keys(), ...running.keys()].forEach(stop); },
+    newThread, newFloorManager, send, stop, isBusy, changed, post,
+    grantOf: token => (typeof token === 'string' && grants.get(token)) || null,
+    stopAll() { [...waitlist.map(w => w.id), ...missions.keys(), ...running.keys()].forEach(stop); },
     killNow() { for (const { child } of running.values()) { try { process.kill(-child.pid, 'SIGKILL'); } catch { /* gone */ } } },
   };
   return api;

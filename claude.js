@@ -47,7 +47,7 @@ function checkClaude() {
  * { ok, text, structured, cost, error }. steer(text) reaches the agent at its next
  * step, and returns false once the turn is too far gone to take it.
  */
-function runTurn({ cwd, prompt, mode, model, sessionId, system, tools, schema, addDirs, onSession, onMessage }) {
+function runTurn({ cwd, prompt, mode, model, sessionId, system, tools, schema, addDirs, env, onSession, onMessage }) {
   const bin = findClaude();
   if (!bin) return { child: null, done: Promise.resolve({ ok: false, error: 'Claude CLI not found.' }) };
 
@@ -61,7 +61,10 @@ function runTurn({ cwd, prompt, mode, model, sessionId, system, tools, schema, a
   if (schema) args.push('--json-schema', JSON.stringify(schema));
 
   // detached = own process group, so Stop also ends anything the agent started
-  const child = spawn(bin, args, { cwd, detached: true, stdio: ['pipe', 'pipe', 'pipe'] });
+  // The server's Full access switch is not passed on, so agents never see or inherit it
+  const base = { ...process.env };
+  delete base.KIROOM_ALLOW_FULL_ACCESS;
+  const child = spawn(bin, args, { cwd, env: { ...base, ...env }, detached: true, stdio: ['pipe', 'pipe', 'pipe'] });
   child.stdin.on('error', () => {});
   // stdin stays open for steering until the first result. The CLI still answers
   // anything already written before it exits, so there can be more than one result.
